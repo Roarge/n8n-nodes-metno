@@ -15,6 +15,10 @@
 #   - changes scripts/check.sh, AGENTS.md, test/acceptance/README.md, vitest.config.mts,
 #     tsconfig.json, tsconfig.typecheck.json, package-lock.json, docs/specification.md or
 #     docs/requirements.md
+#   - adds a file that a tool would load in place of a protected configuration: any other
+#     vitest.config.*, vite.config.* or vitest.workspace.*, any eslint.config.* other than
+#     eslint.config.mjs, or an .eslintrc file
+#   - adds .gitmodules or anything under .husky/
 #   - changes the scripts, dependencies, devDependencies or peerDependencies of package.json
 #   - comes from a branch under issue/ whose name does not start with an issue key and a slug
 #   - leaves test/acceptance/<issue-key>/ different from the newest tag tests/<issue-key>/v<n>,
@@ -80,6 +84,13 @@ while IFS= read -r -d '' status && IFS= read -r -d '' path; do
 			tsconfig.json | tsconfig.typecheck.json | package-lock.json | \
 			docs/specification.md | docs/requirements.md)
 			fail "$path: this file is protected and is not changed in pull requests." ;;
+		vitest.config.* | vite.config.* | vitest.workspace.* | vitest.projects.*)
+			fail "$path: the test configuration is vitest.config.mts. A file of this name would be loaded in its place." ;;
+		eslint.config.mjs) ;;
+		eslint.config.* | .eslintrc*)
+			fail "$path: the lint configuration is eslint.config.mjs. A file of this name would be loaded in its place." ;;
+		.gitmodules | .husky/*)
+			fail "$path: submodules and git hooks are not accepted in pull requests." ;;
 		package.json) package_json_changed=true ;;
 	esac
 

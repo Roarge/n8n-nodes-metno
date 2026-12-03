@@ -54,6 +54,8 @@ An automatic check rejects a pull request that changes any of these protected pa
 - `scripts/check.sh`, `AGENTS.md` and `test/acceptance/README.md`
 - `docs/specification.md` and `docs/requirements.md`
 - `vitest.config.mts`, `tsconfig.json` and `tsconfig.typecheck.json`
+- any other file a tool would load in place of a configuration file: another `vitest.config.*`, `vite.config.*` or `vitest.workspace.*`, an `eslint.config.*` other than `eslint.config.mjs`, or an `.eslintrc` file
+- `.gitmodules` and anything under `.husky/`
 - `package-lock.json`, and the `scripts`, `dependencies`, `devDependencies` and `peerDependencies` sections of `package.json` (other fields, such as `n8n`, may change)
 
 It also rejects a pull request that edits acceptance tests, deletes or renames a test file, marks a test as skipped or focused, or comes from a branch under `issue/` without an issue key. If you need a protected file changed, say so in your hand-over summary.

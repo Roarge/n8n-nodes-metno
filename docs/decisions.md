@@ -90,3 +90,11 @@ Date: 2026-12-03
 The pull request guard rejects a change to any of the three. A test is only worth something if what it is checked against stays put, and a recording that could be edited in the same pull request as the code would let a wrong parser pass. A contributor who finds an error in the specification or a recording reports it in the hand-over summary, and a maintainer corrects it outside a feature pull request.
 
 No response with status 403, 429 or a server fault was recorded on the first day, because the API did not give one within its terms. One 304 was recorded, for a text forecast. Tests that need another such response build it by hand beside the test.
+
+## 14. A configuration file cannot be replaced by a file with another ending
+
+Date: 2026-12-04
+
+Vitest looks for `vitest.config` and `vite.config` with several file endings, and ESLint looks for `eslint.config.js` before `eslint.config.mjs`. Protecting `vitest.config.mts` by name therefore protected little: a pull request could add `vitest.config.ts` and the tests would run under that file, with the protected one untouched.
+
+The pull request guard now rejects every `vitest.config.*`, `vite.config.*` and `vitest.workspace.*`, every `eslint.config.*` other than `eslint.config.mjs`, and `.eslintrc` files. `eslint.config.mjs` itself stays changeable for the reason in entry 6. The guard also rejects `.gitmodules` and anything under `.husky/`, since neither a submodule nor a git hook has a place in a change to this package.
