@@ -15,9 +15,11 @@
 #   - changes scripts/check.sh, AGENTS.md, test/acceptance/README.md, vitest.config.mts,
 #     tsconfig.json, tsconfig.typecheck.json, package-lock.json, docs/specification.md or
 #     docs/requirements.md
-#   - adds a file that a tool would load in place of a protected configuration: any other
-#     vitest.config.*, vite.config.* or vitest.workspace.*, any eslint.config.* other than
-#     eslint.config.mjs, or an .eslintrc file
+#   - adds, in any folder, a file that a tool could load in place of a protected configuration:
+#     another vitest.config.*, vite.config.* or vitest.workspace.*, an eslint.config.* other
+#     than eslint.config.mjs at the top, or an .eslintrc or .eslintignore file
+#   - changes .npmrc, .nvmrc, .node-version, .tool-versions, a .yarnrc file, .pnpmfile.cjs or
+#     pnpm-workspace.yaml
 #   - adds .gitmodules or anything under .husky/
 #   - changes the scripts, dependencies, devDependencies or peerDependencies of package.json
 #   - comes from a branch under issue/ whose name does not start with an issue key and a slug
@@ -84,15 +86,23 @@ while IFS= read -r -d '' status && IFS= read -r -d '' path; do
 			tsconfig.json | tsconfig.typecheck.json | package-lock.json | \
 			docs/specification.md | docs/requirements.md)
 			fail "$path: this file is protected and is not changed in pull requests." ;;
-		vitest.config.* | vite.config.* | vitest.workspace.* | vitest.projects.*)
-			fail "$path: the test configuration is vitest.config.mts. A file of this name would be loaded in its place." ;;
-		eslint.config.mjs) ;;
-		eslint.config.* | .eslintrc*)
-			fail "$path: the lint configuration is eslint.config.mjs. A file of this name would be loaded in its place." ;;
+		.npmrc | .nvmrc | .node-version | .tool-versions | .yarnrc* | .pnpmfile.cjs | pnpm-workspace.yaml)
+			fail "$path: settings for Node.js and the package manager are not changed in pull requests." ;;
 		.gitmodules | .husky/*)
 			fail "$path: submodules and git hooks are not accepted in pull requests." ;;
 		package.json) package_json_changed=true ;;
 	esac
+
+	# A tool may read its configuration from the folder of the file it works on, so these names
+	# are rejected in every folder. The one exception is eslint.config.mjs at the top.
+	if [ "$path" != "eslint.config.mjs" ]; then
+		case "${path##*/}" in
+			vitest.config.* | vite.config.* | vitest.workspace.* | vitest.projects.*)
+				fail "$path: the test configuration is vitest.config.mts. A file of this name could be loaded in its place." ;;
+			eslint.config.* | .eslintrc | .eslintrc.* | .eslintignore)
+				fail "$path: the lint configuration is eslint.config.mjs. A file of this name could be loaded in its place." ;;
+		esac
+	fi
 
 	if [[ "$path" =~ ^test/acceptance/([^/]+)/ ]]; then
 		touched_keys+=("${BASH_REMATCH[1]}")

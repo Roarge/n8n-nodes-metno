@@ -97,4 +97,8 @@ Date: 2026-12-04
 
 Vitest looks for `vitest.config` and `vite.config` with several file endings, and ESLint looks for `eslint.config.js` before `eslint.config.mjs`. Protecting `vitest.config.mts` by name therefore protected little: a pull request could add `vitest.config.ts` and the tests would run under that file, with the protected one untouched.
 
-The pull request guard now rejects every `vitest.config.*`, `vite.config.*` and `vitest.workspace.*`, every `eslint.config.*` other than `eslint.config.mjs`, and `.eslintrc` files. `eslint.config.mjs` itself stays changeable for the reason in entry 6. The guard also rejects `.gitmodules` and anything under `.husky/`, since neither a submodule nor a git hook has a place in a change to this package.
+The pull request guard now rejects every `vitest.config.*`, `vite.config.*` and `vitest.workspace.*`, every `eslint.config.*` other than `eslint.config.mjs` at the top of the repository, and `.eslintrc` and `.eslintignore` files. It rejects these names in every folder, because a tool may read its configuration from the folder of the file it works on. `eslint.config.mjs` itself stays changeable for the reason in entry 6.
+
+The same reasoning covers the files that choose the Node.js version and steer the package manager: `.npmrc`, `.nvmrc`, `.node-version`, `.tool-versions`, `.yarnrc` files, `.pnpmfile.cjs` and `pnpm-workspace.yaml`. CI reads the Node.js version from `.nvmrc`, and an `.npmrc` can change how every `npm` command in the checks behaves. The guard also rejects `.gitmodules` and anything under `.husky/`, since neither a submodule nor a git hook has a place in a change to this package.
+
+The list names what is known to be loaded. A list of the paths a pull request may change would be stricter, and it is left until the first nodes show which paths a normal change needs.
