@@ -1,0 +1,67 @@
+# Decisions
+
+A log of design choices and the reason for each. Add new entries at the end. Do not rewrite old entries. If a choice is reversed, add a new entry that says so.
+
+## 1. Vitest as the test runner
+
+Date: 2026-12-03
+
+The n8n project itself runs its node tests with Vitest (`packages/nodes-base` uses `vitest run`), and `@n8n/node-cli` is tested with Vitest too. Contributors who know n8n's own tests will find the same tools here. Vitest runs TypeScript without a separate compile step, and its setup files give one place to load the network guard for every test.
+
+## 2. QuickPickle for the Gherkin scenarios
+
+Date: 2026-12-03
+
+QuickPickle is a Vitest plugin that runs `.feature` files as ordinary Vitest tests. This keeps one runner, one configuration and one network guard for unit tests and scenarios alike. Cucumber.js would need a second runner with its own set-up and its own copy of the guard.
+
+A step with no definition throws "Undefined" and fails the scenario, so a scenario cannot pass by being skipped. QuickPickle's tags that skip, postpone or invert a scenario (`@skip`, `@todo`, `@wip`, `@fails`, `@soft` and similar) are turned off in `vitest.config.mts`. QuickPickle merges arrays with its defaults item by item, so the configuration passes a single unused tag name instead of an empty list.
+
+## 3. A network guard loaded before every test
+
+Date: 2026-12-03
+
+MET Norway asks clients to keep traffic low and to identify themselves. Tests must be repeatable without the network. `test/support/network-guard.mts` is a Vitest setup file for both test projects. It replaces the global `fetch`, the request functions of `node:http` and `node:https`, and the connect functions of `node:net` and `node:tls`, so a real call throws a message that points to `test/fixtures/`. Each blocked attempt is also recorded, and the test fails afterwards even if the code under test caught the error. A small self-test checks the guard.
+
+## 4. Test files use the `.mts` extension
+
+Date: 2026-12-03
+
+The n8n lint configuration applies the rules for shipped node code to every `*.ts` file. Those rules reject imports such as `vitest`, `quickpickle` and `node:https`, and globals such as `globalThis`. Once the first node exists, the lint configuration must be n8n's unchanged default for strict mode (see entry 6), so it cannot exempt a test folder. Test code never ships, so tests, step definitions and test support live in `.mts` files, which that configuration does not match. `tsconfig.typecheck.json` still type-checks them. The test runner also picks up `.test.ts` files, so a test written with the wrong extension fails lint instead of being silently ignored.
+
+## 5. Tests live under `test/` and `features/`, not beside the source
+
+Date: 2026-12-03
+
+The build compiles everything under `nodes/` and `credentials/` into `dist/`, which is what gets published. Keeping tests out of those folders keeps them out of the package.
+
+## 6. A temporary lint exception while the package has no node
+
+Date: 2026-12-03
+
+n8n's default lint configuration rejects a `package.json` with an empty `n8n.nodes` list (two rules). A package with no node cannot pass it, and this project adds no placeholder node. Until the first node exists, `eslint.config.mjs` turns off exactly those two rules for `package.json`, and `n8n.strict` is false because strict mode only accepts the unchanged default configuration. The configuration stops lint with an instruction as soon as a node is listed, so the exception cannot outlive its reason.
+
+## 7. Pull request guard reads git objects only
+
+Date: 2026-12-03
+
+`.github/workflows/guard.yml` runs on `pull_request_target`, so the workflow and `.github/scripts/pr-guard.sh` always come from the base branch. The script compares commits, trees and file contents fetched as data and never runs code from the pull request. It enforces the protected files, the frozen acceptance tests (matched against the newest `tests/<issue-key>/v<n>` tag) and the ban on deleting, skipping or focusing tests. Issue keys are capital letters, a hyphen and a number, such as `ROA-12`, taken from the start of the branch name after `issue/`. A branch under `issue/` without such a key fails the check. Tags are matched exactly, so `ROA-1` never uses a tag or directory of `ROA-12`. `test/fixtures/` is not treated as test code, so recorded responses can be replaced.
+
+## 8. Few, exactly pinned development dependencies
+
+Date: 2026-12-03
+
+`@n8n/node-cli` (build, lint, release), `eslint` and `typescript` follow the versions in n8n's own starter repository, which pins ESLint 9 and TypeScript 5.9. Vitest, QuickPickle and `@types/node` complete the test set-up. All are pinned to exact versions so `package-lock.json` and CI agree. Prettier and release-it from the starter are left out. release-it is only needed to cut a release from a local machine, and publishing happens in GitHub Actions.
+
+## 9. The test set-up and the dependency list are protected
+
+Date: 2026-12-03
+
+An implementer could weaken the checks without touching a test: drop the acceptance folder from `vitest.config.mts`, loosen a `tsconfig`, edit the network guard, change the `test` script or add a dependency. The pull request guard therefore also rejects changes to `vitest.config.mts`, anything under `test/support/`, `tsconfig.json`, `tsconfig.typecheck.json`, `package-lock.json`, and the `scripts`, `dependencies`, `devDependencies` and `peerDependencies` sections of `package.json`. It compares those four sections between base and head with `jq`, so the version, description, `n8n` section and other fields stay editable.
+
+`eslint.config.mjs` stays changeable for now, because the pull request that adds the first node has to restore n8n's default (entry 6). It joins the protected list once the first node is merged.
+
+## 10. Author email in `package.json`
+
+Date: 2026-12-03
+
+n8n's linter requires an author email. The `author` object uses the GitHub no-reply address of the owner's account, so no contributor has to supply one. With it in place, the lint exception in entry 6 does not need to cover the author rule (`@n8n/community-nodes/valid-author`), which stays on.

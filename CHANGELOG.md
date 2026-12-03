@@ -1,0 +1,11 @@
+# Changelog
+
+All notable changes to this project are recorded in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+### Added
+
+- Project set-up: package metadata, n8n build and lint tooling, type check, Vitest unit tests and Gherkin scenarios, a guard that blocks network access in tests, CI, a pull request guard, a publish workflow (disabled for now) and contributor instructions. The package contains no node yet.

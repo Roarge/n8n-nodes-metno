@@ -1,0 +1,68 @@
+# Instructions for contributors
+
+These rules apply to everyone who changes this repository, human or AI.
+
+## What this package is
+
+`n8n-nodes-metno` is an n8n community node package for the MET Norway Weather API at https://api.met.no. It is meant to meet the standard n8n sets for verified community nodes. It is under development and not yet published.
+
+Out of scope: forecasts of road ground conditions and of icing. Do not add operations for them.
+
+## n8n rules that constrain the code
+
+- No run-time dependencies. `dependencies` in `package.json` stays empty. `n8n-workflow` is a peer dependency provided by n8n. Development tools go in `devDependencies`.
+- No access to environment variables or the file system in node or credential code. Everything the node needs comes from its parameters and credentials.
+- English only, in the node interface, error messages and documentation.
+- Follow the n8n node conventions: a Resource field (Title Case names) and an Operation field with an `action` label on every operation (Sentence case, such as "Get forecast for location"). Group operations under resources once there are more than five. Use n8n's HTTP helpers with credentials, not a hand-built request with manual authentication.
+- Node code lives in `nodes/` and credential code in `credentials/`, written in TypeScript. List every built file in the `n8n` section of `package.json`.
+- `npm run lint` runs the n8n linter. Do not disable its rules in node or credential code.
+- While the package has no node, `eslint.config.mjs` turns off two `package.json` rules and `n8n.strict` is false. The pull request that adds the first node restores the default `eslint.config.mjs` and sets `n8n.strict` to true. Lint stops with that instruction once a node is listed.
+
+## MET Norway rules the node must make users follow
+
+Source: https://api.met.no/doc/TermsOfService
+
+- Every request carries a User-Agent that identifies the user's application and gives contact details (an email address or website). Each user supplies this in the node's credentials. Never hard-code a User-Agent, contact address or default value of that kind.
+- HTTPS only.
+- Round or truncate latitude and longitude to at most four decimals before sending them.
+- Do not repeat a request before the time in the `Expires` response header. When asking again, send `If-Modified-Since` with the exact value of the previous `Last-Modified`, and handle `304 Not Modified`.
+- Stay far below 20 requests a second in total. Never retry in a tight cycle. Treat `429` as a signal to back off and `403` as a likely User-Agent problem, and say so in the error message.
+- Support redirects and gzip.
+- Credit the data with "Data from MET Norway" where the node presents it, as the CC BY 4.0 licence requires.
+- Nothing may suggest the node is made by Yr, NRK or MET Norway. The word "Yr" must not appear in the name of the node or the package.
+
+## How to work
+
+1. One issue per branch, named `issue/<issue-key>-<slug>`, for example `issue/ROA-12-hourly-forecast`. An issue key is capital letters, a hyphen and a number, such as `ROA-12`.
+2. Test first. Write a failing test for the behaviour, then the code that makes it pass.
+3. Tests never call the live API. Use recorded responses saved under `test/fixtures/`. A guard loaded into every test fails any test that makes a real network call.
+4. Acceptance tests under `test/acceptance/<issue-key>/` are frozen. Read `test/acceptance/README.md`. If one looks wrong, say so in the summary you hand over with your work, which goes into the pull request description. Never edit it.
+5. Make small commits with plain, descriptive messages.
+6. Add an entry to `CHANGELOG.md` for every change a user of the node would notice.
+7. Add an entry to `docs/decisions.md` for every design choice, with the reason.
+8. Run `npm run check` before you finish. It runs lint, type check, build and all tests.
+
+An automatic check rejects a pull request that changes any of these protected paths:
+
+- anything under `.github/` or `test/support/`
+- `scripts/check.sh`, `AGENTS.md` and `test/acceptance/README.md`
+- `vitest.config.mts`, `tsconfig.json` and `tsconfig.typecheck.json`
+- `package-lock.json`, and the `scripts`, `dependencies`, `devDependencies` and `peerDependencies` sections of `package.json` (other fields, such as `n8n`, may change)
+
+It also rejects a pull request that edits acceptance tests, deletes or renames a test file, marks a test as skipped or focused, or comes from a branch under `issue/` without an issue key. If you need a protected file changed, say so in your hand-over summary.
+
+## Where tests go
+
+- Unit tests: `test/**/*.test.mts`.
+- Behaviour a user of the node would recognise: Gherkin scenarios in `features/*.feature`, with step definitions in `features/steps/*.mts`. A step without a definition fails the run. Tags do not skip scenarios.
+- Recorded API responses: `test/fixtures/`.
+
+Test files use the `.mts` extension because the n8n linter checks every `.ts` file as shipped node code and rejects test imports such as `vitest`. In tests, import TypeScript files with their extension, for example `'../nodes/<Name>/<Name>.node.ts'`.
+
+## What done means
+
+- The issue's acceptance tests pass, unchanged from their newest `tests/<issue-key>/v<n>` tag.
+- New behaviour has tests written before the code.
+- `npm run check` passes on Node 24.
+- `CHANGELOG.md` and `docs/decisions.md` are up to date.
+- Your hand-over summary, which goes into the pull request description, describes what changed and names any acceptance test you think is wrong.
