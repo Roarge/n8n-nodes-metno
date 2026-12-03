@@ -80,3 +80,13 @@ This partly reverses entry 2. QuickPickle's `@skip`, `@todo` and `@wip` tags wor
 Date: 2026-12-03
 
 Commit messages, code, comments, file names and hand-over summaries do not name the tool, model or vendor used to write a change, and carry no co-author or generated-by line. Contributors here are human or AI, and a change is reviewed on what it does. Naming the author's tools invites a reviewer to judge the tool.
+
+## 13. The specification and the recorded responses are fixed reference material
+
+Date: 2026-12-03
+
+`docs/specification.md` and `docs/requirements.md` say what the package does when it is finished, and `test/fixtures/` holds real responses from api.met.no, one request each, with the request and the response headers in a `.meta.json` file beside the body. Tests read the recordings and never call the live API.
+
+The pull request guard rejects a change to any of the three. A test is only worth something if what it is checked against stays put, and a recording that could be edited in the same pull request as the code would let a wrong parser pass. A contributor who finds an error in the specification or a recording reports it in the hand-over summary, and a maintainer corrects it outside a feature pull request.
+
+No response with status 403, 429 or a server fault was recorded on the first day, because the API did not give one within its terms. One 304 was recorded, for a text forecast. Tests that need another such response build it by hand beside the test.

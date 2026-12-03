@@ -11,9 +11,10 @@
 # An issue key is capital letters and digits, a hyphen and a number, such as ROA-12.
 #
 # It fails when the pull request:
-#   - changes anything under .github/ or test/support/
+#   - changes anything under .github/, test/support/ or test/fixtures/
 #   - changes scripts/check.sh, AGENTS.md, test/acceptance/README.md, vitest.config.mts,
-#     tsconfig.json, tsconfig.typecheck.json or package-lock.json
+#     tsconfig.json, tsconfig.typecheck.json, package-lock.json, docs/specification.md or
+#     docs/requirements.md
 #   - changes the scripts, dependencies, devDependencies or peerDependencies of package.json
 #   - comes from a branch under issue/ whose name does not start with an issue key and a slug
 #   - leaves test/acceptance/<issue-key>/ different from the newest tag tests/<issue-key>/v<n>,
@@ -73,10 +74,11 @@ package_json_changed=false
 # as deleting it.
 while IFS= read -r -d '' status && IFS= read -r -d '' path; do
 	case "$path" in
-		.github/* | test/support/*)
-			fail "$path: changes under .github/ and test/support/ are not accepted in pull requests." ;;
+		.github/* | test/support/* | test/fixtures/*)
+			fail "$path: changes under .github/, test/support/ and test/fixtures/ are not accepted in pull requests." ;;
 		scripts/check.sh | AGENTS.md | test/acceptance/README.md | vitest.config.mts | \
-			tsconfig.json | tsconfig.typecheck.json | package-lock.json)
+			tsconfig.json | tsconfig.typecheck.json | package-lock.json | \
+			docs/specification.md | docs/requirements.md)
 			fail "$path: this file is protected and is not changed in pull requests." ;;
 		package.json) package_json_changed=true ;;
 	esac

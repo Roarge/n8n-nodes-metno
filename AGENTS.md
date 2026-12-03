@@ -8,6 +8,12 @@ These rules apply to everyone who changes this repository, human or AI.
 
 Out of scope: forecasts of road ground conditions and of icing. Do not add operations for them.
 
+## What to build from
+
+`docs/specification.md` describes what the package does when it is finished, and `docs/requirements.md` lists every rule in it with an id such as `R-CO-01` and where the rule comes from. An issue names the requirements it covers. Where those two documents are more specific than this file, they decide. If one of them looks wrong or contradicts a recorded response, say so in your hand-over summary and do not change it.
+
+`test/fixtures/` holds responses recorded from the live API, each with a `.meta.json` file that gives the request and the response headers. `test/fixtures/README.md` lists them. Do not change or add files there. Test data you make up yourself goes beside the test that uses it.
+
 ## n8n rules that constrain the code
 
 - No run-time dependencies. `dependencies` in `package.json` stays empty. `n8n-workflow` is a peer dependency provided by n8n. Development tools go in `devDependencies`.
@@ -24,7 +30,7 @@ Source: https://api.met.no/doc/TermsOfService
 
 - Every request carries a User-Agent that identifies the user's application and gives contact details (an email address or website). Each user supplies this in the node's credentials. Never hard-code a User-Agent, contact address or default value of that kind.
 - HTTPS only.
-- Round or truncate latitude and longitude to at most four decimals before sending them.
+- Send latitude and longitude with at most four decimals. The specification says how to round.
 - Do not repeat a request before the time in the `Expires` response header. When asking again, send `If-Modified-Since` with the exact value of the previous `Last-Modified`, and handle `304 Not Modified`.
 - Stay far below 20 requests a second in total. Never retry in a tight cycle. Treat `429` as a signal to back off and `403` as a likely User-Agent problem, and say so in the error message.
 - Support redirects and gzip.
@@ -44,8 +50,9 @@ Source: https://api.met.no/doc/TermsOfService
 
 An automatic check rejects a pull request that changes any of these protected paths:
 
-- anything under `.github/` or `test/support/`
+- anything under `.github/`, `test/support/` or `test/fixtures/`
 - `scripts/check.sh`, `AGENTS.md` and `test/acceptance/README.md`
+- `docs/specification.md` and `docs/requirements.md`
 - `vitest.config.mts`, `tsconfig.json` and `tsconfig.typecheck.json`
 - `package-lock.json`, and the `scripts`, `dependencies`, `devDependencies` and `peerDependencies` sections of `package.json` (other fields, such as `n8n`, may change)
 
@@ -55,7 +62,7 @@ It also rejects a pull request that edits acceptance tests, deletes or renames a
 
 - Unit tests: `test/**/*.test.mts`.
 - Behaviour a user of the node would recognise: Gherkin scenarios in `features/*.feature`, with step definitions in `features/steps/*.mts`. A step without a definition fails the run. A skip tag on a scenario fails the run like any other skipped test.
-- Recorded API responses: `test/fixtures/`.
+- Recorded API responses: `test/fixtures/`, which pull requests do not change.
 
 A skipped, todo or conditional test, or a test file with no tests, fails the run.
 
