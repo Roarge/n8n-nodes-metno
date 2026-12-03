@@ -26,6 +26,9 @@ export default defineConfig({
 		// A focused test (.only) fails the run instead of hiding the rest of the suite.
 		allowOnly: false,
 		passWithNoTests: false,
+		// The second reporter fails the run when any test ends as skipped, todo or pending, or
+		// when a test file collects no tests.
+		reporters: ['default', './test/support/no-skip-reporter.mts'],
 		projects: [
 			{
 				test: {
@@ -37,12 +40,12 @@ export default defineConfig({
 			{
 				plugins: [
 					quickpickle({
-						// No tag may skip a scenario, mark it as pending or invert its result.
-						// A step without a definition throws "Undefined" and fails the scenario.
+						// No tag may invert a scenario's result or let it carry on after a failed
+						// step. A step without a definition throws "Undefined" and fails the
+						// scenario. The skip and todo tags (@skip, @todo, @wip) keep their meaning,
+						// so such a scenario ends as skipped and the reporter above fails the run.
 						// QuickPickle merges arrays with its defaults item by item, so an empty
 						// array would keep the default tags. A single string replaces them.
-						todoTags: noTag,
-						skipTags: noTag,
 						failTags: noTag,
 						softFailTags: noTag,
 					}),

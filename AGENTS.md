@@ -54,8 +54,10 @@ It also rejects a pull request that edits acceptance tests, deletes or renames a
 ## Where tests go
 
 - Unit tests: `test/**/*.test.mts`.
-- Behaviour a user of the node would recognise: Gherkin scenarios in `features/*.feature`, with step definitions in `features/steps/*.mts`. A step without a definition fails the run. Tags do not skip scenarios.
+- Behaviour a user of the node would recognise: Gherkin scenarios in `features/*.feature`, with step definitions in `features/steps/*.mts`. A step without a definition fails the run. A skip tag on a scenario fails the run like any other skipped test.
 - Recorded API responses: `test/fixtures/`.
+
+A skipped, todo or conditional test, or a test file with no tests, fails the run.
 
 Test files use the `.mts` extension because the n8n linter checks every `.ts` file as shipped node code and rejects test imports such as `vitest`. In tests, import TypeScript files with their extension, for example `'../nodes/<Name>/<Name>.node.ts'`.
 

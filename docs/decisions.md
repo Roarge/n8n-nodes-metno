@@ -65,3 +65,12 @@ An implementer could weaken the checks without touching a test: drop the accepta
 Date: 2026-12-03
 
 n8n's linter requires an author email. The `author` object uses the GitHub no-reply address of the owner's account, so no contributor has to supply one. With it in place, the lint exception in entry 6 does not need to cover the author rule (`@n8n/community-nodes/valid-author`), which stays on.
+
+## 11. A skipped test fails the run
+
+Date: 2026-12-03
+
+The pull request guard spots skip and only markers by pattern, and a pattern can be dodged, for example with `it['skip']`, an alias or `describe.runIf(false)`. `test/support/no-skip-reporter.mts`, loaded from `vitest.config.mts`, checks the results instead: the run fails when any test or scenario ends as skipped, todo or pending, or when a test file collects no tests, and it names each one. Both files are protected. The guard's pattern stays as an early signal.
+
+This partly reverses entry 2. QuickPickle's `@skip`, `@todo` and `@wip` tags work again, so a tagged scenario ends as skipped and the reporter fails the run. `@fails` and `@soft` stay turned off, because they change a result instead of skipping it.
+
