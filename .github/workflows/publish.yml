@@ -1,0 +1,54 @@
+name: Publish
+
+# Publishes the package to npm with a provenance statement, as n8n requires for verified
+# community nodes. Provenance lets anyone confirm that this workflow built the package from
+# this repository and commit.
+#
+# PUBLISHING IS DISABLED FOR NOW. The package is not ready and the repository is private
+# (npm provenance needs a public repository). The only trigger is a manual run, and the job
+# only runs when started from a version tag. The owner enables tag publishing later by
+# replacing the "on:" block with:
+#
+#   on:
+#     push:
+#       tags:
+#         - '*.*.*'
+#
+# Before the first publish, set up trusted publishing on npmjs.com for this package
+# (Publish access, Trusted Publishers, GitHub Actions, workflow file publish.yml), so that no
+# npm token is stored in the repository.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    name: Publish to npm
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # Needed to sign the provenance statement and for npm trusted publishing.
+      id-token: write
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          registry-url: https://registry.npmjs.org
+
+      - name: Run the checks
+        run: bash scripts/check.sh
+
+      - name: Publish with provenance
+        # In GitHub Actions, "n8n-node release" runs lint and build and then
+        # "npm publish" with provenance turned on.
+        run: npm run release

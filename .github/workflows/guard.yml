@@ -1,0 +1,53 @@
+name: Guard
+
+# Why pull_request_target:
+# A pull request from a fork triggers "pull_request" with the workflow files and scripts of the
+# pull request itself. The author could then edit this workflow or its script and make the
+# guard pass. "pull_request_target" always runs the workflow file and the script as they are
+# on the base branch, so a pull request cannot change the rules it is checked against.
+#
+# Why no pull request code runs:
+# "pull_request_target" runs with the base repository's token, so running code from the pull
+# request here would give that code the token. This job therefore checks out the base branch
+# only. It fetches the pull request head and the tests/* tags as git objects and reads them as
+# data (diffs, trees, file contents). Nothing from the pull request is checked out, installed,
+# built or executed. The pull request's own code is run by ci.yml under "pull_request", which
+# gets no secrets and a read-only token.
+
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, edited]
+
+permissions:
+  contents: read
+
+jobs:
+  guard:
+    name: Protected files and frozen acceptance tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the base branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Fetch the pull request head and the acceptance test tags as data
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          TOKEN: ${{ github.token }}
+        run: |
+          # The token is passed to this one command only and is not stored in the git config.
+          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)
+          git -c "http.extraheader=AUTHORIZATION: basic $auth" fetch --no-tags origin \
+            "+refs/pull/${PR_NUMBER}/head:refs/remotes/pull/head" \
+            "+refs/tags/tests/*:refs/tags/tests/*"
+
+      - name: Check the pull request
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+        # The script comes from the base branch checked out above.
+        run: bash .github/scripts/pr-guard.sh "$BASE_SHA" "$HEAD_SHA" "$HEAD_REF"
