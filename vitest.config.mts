@@ -1,0 +1,58 @@
+import { globSync } from 'node:fs';
+import { quickpickle } from 'quickpickle';
+import { defineConfig } from 'vitest/config';
+
+// Tests and step definitions use the .mts extension. The n8n lint configuration checks every
+// *.ts file against the rules for shipped node code, which forbid imports such as vitest or
+// node:https. Test code never ships, so it lives in .mts files that the type check still covers.
+// Files ending in .ts are matched as well, so that a test is never silently left out. Such a
+// file then fails lint with a message that points at the import.
+
+// Loaded before every test file in both projects. Any real network call fails the test.
+const networkGuard = './test/support/network-guard.mts';
+
+// Step definitions for the Gherkin scenarios. Every file under features/steps/ and every
+// *.steps.mts file under test/acceptance/ is loaded, so a new step file needs no registration.
+const stepFiles = globSync([
+	'features/steps/**/*.{mts,ts}',
+	'test/acceptance/**/*.steps.{mts,ts}',
+]).map((file) => `./${file}`);
+
+// A tag name no feature file uses. See the QuickPickle options below.
+const noTag = '@tag-behaviour-disabled';
+
+export default defineConfig({
+	test: {
+		// A focused test (.only) fails the run instead of hiding the rest of the suite.
+		allowOnly: false,
+		passWithNoTests: false,
+		projects: [
+			{
+				test: {
+					name: 'unit',
+					include: ['test/**/*.test.{mts,ts}'],
+					setupFiles: [networkGuard],
+				},
+			},
+			{
+				plugins: [
+					quickpickle({
+						// No tag may skip a scenario, mark it as pending or invert its result.
+						// A step without a definition throws "Undefined" and fails the scenario.
+						// QuickPickle merges arrays with its defaults item by item, so an empty
+						// array would keep the default tags. A single string replaces them.
+						todoTags: noTag,
+						skipTags: noTag,
+						failTags: noTag,
+						softFailTags: noTag,
+					}),
+				],
+				test: {
+					name: 'features',
+					include: ['features/**/*.feature', 'test/acceptance/**/*.feature'],
+					setupFiles: [networkGuard, ...stepFiles],
+				},
+			},
+		],
+	},
+});

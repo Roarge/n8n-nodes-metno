@@ -1,0 +1,63 @@
+{
+	"name": "n8n-nodes-metno",
+	"version": "0.1.0",
+	"description": "n8n community node for the MET Norway Weather API (api.met.no). Under development.",
+	"license": "MIT",
+	"homepage": "https://github.com/Roarge/n8n-nodes-metno#readme",
+	"keywords": [
+		"n8n-community-node-package",
+		"n8n",
+		"weather",
+		"met-norway"
+	],
+	"author": {
+		"name": "Roarge",
+		"email": "7300885+Roarge@users.noreply.github.com",
+		"url": "https://github.com/Roarge"
+	},
+	"repository": {
+		"type": "git",
+		"url": "https://github.com/Roarge/n8n-nodes-metno.git"
+	},
+	"bugs": {
+		"url": "https://github.com/Roarge/n8n-nodes-metno/issues"
+	},
+	"devEngines": {
+		"runtime": {
+			"name": "node",
+			"version": ">=24",
+			"onFail": "error"
+		}
+	},
+	"scripts": {
+		"build": "n8n-node build",
+		"lint": "n8n-node lint",
+		"lint:fix": "n8n-node lint --fix",
+		"typecheck": "tsc --noEmit -p tsconfig.typecheck.json",
+		"test": "vitest run",
+		"check": "npm run lint && npm run typecheck && npm run build && npm test",
+		"dev": "n8n-node dev",
+		"release": "n8n-node release",
+		"prepublishOnly": "n8n-node prerelease"
+	},
+	"files": [
+		"dist"
+	],
+	"n8n": {
+		"n8nNodesApiVersion": 1,
+		"strict": false,
+		"credentials": [],
+		"nodes": []
+	},
+	"devDependencies": {
+		"@n8n/node-cli": "1.4.2",
+		"@types/node": "24.19.4",
+		"eslint": "9.39.5",
+		"quickpickle": "1.11.2",
+		"typescript": "5.9.3",
+		"vitest": "5.1.2"
+	},
+	"peerDependencies": {
+		"n8n-workflow": "*"
+	}
+}
