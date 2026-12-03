@@ -37,7 +37,7 @@ Source: https://api.met.no/doc/TermsOfService
 2. Test first. Write a failing test for the behaviour, then the code that makes it pass.
 3. Tests never call the live API. Use recorded responses saved under `test/fixtures/`. A guard loaded into every test fails any test that makes a real network call.
 4. Acceptance tests under `test/acceptance/<issue-key>/` are frozen. Read `test/acceptance/README.md`. If one looks wrong, say so in the summary you hand over with your work, which goes into the pull request description. Never edit it.
-5. Make small commits with plain, descriptive messages.
+5. Make small commits with plain, descriptive messages. Do not name the tool, model or vendor used to write a change, in commit messages, code, comments, file names or your hand-over summary, and add no co-author or generated-by line. A change is judged on what it does.
 6. Add an entry to `CHANGELOG.md` for every change a user of the node would notice.
 7. Add an entry to `docs/decisions.md` for every design choice, with the reason.
 8. Run `npm run check` before you finish. It runs lint, type check, build and all tests.

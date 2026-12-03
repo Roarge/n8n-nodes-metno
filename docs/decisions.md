@@ -74,3 +74,9 @@ The pull request guard spots skip and only markers by pattern, and a pattern can
 
 This partly reverses entry 2. QuickPickle's `@skip`, `@todo` and `@wip` tags work again, so a tagged scenario ends as skipped and the reporter fails the run. `@fails` and `@soft` stay turned off, because they change a result instead of skipping it.
 
+
+## 12. A change does not say what wrote it
+
+Date: 2026-12-03
+
+Commit messages, code, comments, file names and hand-over summaries do not name the tool, model or vendor used to write a change, and carry no co-author or generated-by line. Contributors here are human or AI, and a change is reviewed on what it does. Naming the author's tools invites a reviewer to judge the tool.
