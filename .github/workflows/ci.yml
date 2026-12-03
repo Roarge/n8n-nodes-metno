@@ -29,3 +29,5 @@ jobs:
 
       - name: Run the checks
         run: bash scripts/check.sh
+
+# A comment that changes nothing.
