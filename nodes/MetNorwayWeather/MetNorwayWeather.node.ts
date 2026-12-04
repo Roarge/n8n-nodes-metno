@@ -16,6 +16,7 @@ import type {
 import { prepareAltitude } from './altitude';
 import { prepareCoordinates } from './coordinates';
 import { credentialType, getContact } from './credential';
+import { simplifyForecast } from './simplify';
 import { createMetRequester } from './transport';
 
 // Statuses that give a body with data (R-OUT-02). Other statuses are reported by ROA-21.
@@ -119,6 +120,12 @@ export class MetNorwayWeather implements INodeType {
 				},
 				options: [
 					{
+						name: 'Simplified',
+						value: 'simplified',
+						description:
+							'One item per time step, with each value named by its path and its unit in units',
+					},
+					{
 						name: 'Raw',
 						value: 'raw',
 						description: 'The answer from MET as it was sent, with its source',
@@ -184,6 +191,7 @@ export class MetNorwayWeather implements INodeType {
 			// The Contact is checked before every request (R-ID-07).
 			const contact = await getContact(this);
 			const detail = String(this.getNodeParameter('detail', itemIndex, 'compact'));
+			const output = String(this.getNodeParameter('output', itemIndex, 'raw'));
 			const coordinates = prepareCoordinates(
 				node,
 				this.getNodeParameter('latitude', itemIndex) as string,
@@ -213,13 +221,23 @@ export class MetNorwayWeather implements INodeType {
 				);
 			}
 
-			returnData.push({
-				json: {
-					data: response.body as IDataObject,
-					source,
-				},
-				pairedItem: { item: itemIndex },
-			});
+			if (output === 'simplified') {
+				// One item per time step, each with the same source as the raw item (R-FC-02).
+				for (const item of simplifyForecast(response.body)) {
+					returnData.push({
+						json: { ...item, source },
+						pairedItem: { item: itemIndex },
+					});
+				}
+			} else {
+				returnData.push({
+					json: {
+						data: response.body as IDataObject,
+						source,
+					},
+					pairedItem: { item: itemIndex },
+				});
+			}
 		}
 
 		return [returnData];
