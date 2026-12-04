@@ -3,7 +3,7 @@ import type { IExecuteFunctions } from 'n8n-workflow';
 import { checkContact } from '../../credentials/contact';
 
 // The name of the credential type, as the credential file gives it.
-const credentialType = 'metNorwayWeatherApi';
+export const credentialType = 'metNorwayWeatherApi';
 
 // The message and description that name the Contact field and say what a usable Contact looks
 // like (R-ID-07).
