@@ -12,3 +12,4 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The specification in `docs/specification.md`, its requirements in `docs/requirements.md`, and responses recorded from the MET Norway Weather API in `test/fixtures/`. Pull requests cannot change them.
 - The pull request guard rejects a file that a tool would load in place of a protected configuration file, and rejects submodules and git hooks.
 - The pull request guard rejects files that coding agents and editors read as instructions or settings.
+- The Offset check for the sun and moon operations: the Offset must be `+HH:MM` or `-HH:MM` from `-12:00` to `+15:00`. `-00:00` and any other form are refused before a request is made, and a `+` is sent as `%2B`.

@@ -113,3 +113,17 @@ Date: 2026-12-04
 
 The pull request guard rejects these file names in every folder, together with the settings folders of those tools, `.vscode/` and `.devcontainer/` among them. The names are listed in `.github/scripts/pr-guard.sh` and not here, so that this document keeps to entry 12 and names no tool or vendor. The repository keeps one set of instructions, `AGENTS.md` at the top, and it changes outside pull requests.
 
+
+## 16. Offset is checked before any request, and + is encoded as %2B
+
+Date: 2026-12-04
+
+MET does not check the Offset of the Sun and Moon operations, so a wrong value gives plausible but wrong times (`offset=%2B25:00` returned 200). `nodes/MetNorwayWeather/offset.ts` checks the Offset against `+HH:MM` or `-HH:MM`, with minutes 00 to 59, a value from `-12:00` to `+15:00`, and `-00:00` refused, and throws a `NodeOperationError` for anything else before any request is made. The check is a single function that returns the value for the query, so the request code cannot send an unchecked Offset.
+
+The sign `+` is replaced by `%2B` in the value itself, and the colon is left as typed. This matches the requests MET answered when the fixtures were recorded. The value must not be passed through a query builder that encodes it again, because `%2B` would become `%252B`.
+
+Choices the issue left open:
+
+- A space around an otherwise valid Offset, such as ` +01:00` or `+01:00 `, is refused and not trimmed. The user sees the error and corrects the field, and no value is silently changed.
+- The refusal message names the form and the range. The error carries a description with the accepted form. No wording was given by the issue, so these are the node's own words.
+- `-00:30` and similar negative offsets within the range are accepted as typed. Only `-00:00` is refused, as the rule for GMT requires.
