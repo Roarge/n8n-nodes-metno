@@ -62,7 +62,7 @@ function prepareCoordinate(
  * value is not a finite number written with a dot. A number is written in its shortest form,
  * which is the form JavaScript gives for the number.
  */
-function toPlainDecimal(value: number | string): string | undefined {
+export function toPlainDecimal(value: number | string): string | undefined {
 	if (typeof value === 'number') {
 		if (!Number.isFinite(value)) return undefined;
 		return expandExponent(String(value));
@@ -93,7 +93,7 @@ function expandExponent(text: string): string {
  * the digits themselves so that no binary rounding takes part. Returns the shortest form: no
  * trailing zeros, no decimal point without digits after it, and no minus sign on zero.
  */
-function roundToDecimalPlaces(text: string, places: number): string {
+export function roundToDecimalPlaces(text: string, places: number): string {
 	const negative = text.startsWith('-');
 	const unsigned = negative ? text.slice(1) : text;
 	const [integerPart, fractionPart = ''] = unsigned.split('.');

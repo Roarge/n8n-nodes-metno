@@ -179,3 +179,93 @@ Choices the issue left open:
 - A space around an otherwise valid Offset, such as ` +01:00` or `+01:00 `, is refused and not trimmed. The user sees the error and corrects the field, and no value is silently changed.
 - The refusal message names the form and the range. The error carries a description with the accepted form. No wording was given by the issue, so these are the node's own words.
 - `-00:30` and similar negative offsets within the range are accepted as typed. Only `-00:00` is refused, as the rule for GMT requires.
+
+## 26. The User-Agent is built in `credentials/userAgent.ts` from the version of `package.json`
+
+Date: 2026-12-04
+
+`buildUserAgent(contact)` returns `n8n-nodes-metno/<version> <contact>`. The version is read by importing `package.json` in the module, so a release needs no change in the node: the build emits a copy of `package.json` into `dist/`, next to the compiled module, and the import resolves there. A constant typed by hand would drift from the manifest, which is what R-ID-03 is meant to prevent.
+
+Choices the issue left open:
+
+- The Contact is trimmed with the JavaScript `trim`, the same rule as the Contact check (entry 17). Nothing else is changed: no scheme is added and the letter case is kept.
+- The function does not judge the Contact. Its callers pass only a Contact that the Contact check accepts (ROA-5), and the refusal is ROA-7's.
+- The function takes its one argument and reads no file at run time, so no node or credential code touches the file system (AGENTS.md).
+
+Test support: `features/steps/contact.steps.mts` keeps its Contacts in the world of each scenario instead of in module variables, and reads `state.contact` for the single-text step, which `test/acceptance/ROA-6` defines. Without this, the scenarios of `features/contact.feature` that use the single-text step would fail.
+
+## 27. Requests of one execution run one at a time, 200 ms apart
+
+Date: 2026-12-04
+
+`createMetRequester(send, contact)` in `nodes/MetNorwayWeather/transport.ts` returns a function for one execution. Each call joins a queue: the request starts only when the one before it has settled, and no earlier than 200 ms after the earlier request's start (R-REQ-04). The gap counts from the start, so a request that ends in a network fault still leaves the 200 ms before the next (ROA-8 scenario 7). A new execution gets a new queue and starts at once, because the issue spaces requests within one execution only.
+
+The 200 ms is the value R-REQ-04 gives. It keeps one node at a quarter of MET's limit of 20 requests a second.
+
+## 28. The transport never sends a request again, and leaves the status to the caller
+
+Date: 2026-12-04
+
+Each call of the returned function sends exactly one request. A failing status (403, 429, 5xx) or a network fault (`ECONNRESET`, `ECONNREFUSED`) is not retried, because R-REQ-05 leaves retrying to the n8n settings a user chooses. The transport resolves with the status code, the headers and the body for any answer that arrives, and rejects only when there is no answer. How a failing status is reported is ROA-21's task, so the transport does not turn statuses into errors.
+
+The HTTP helper is called with `ignoreHttpStatusErrors: true`, so that n8n does not throw on a failing status before the transport sees it. It is called with `encoding: 'arraybuffer'` and `returnFullResponse: true` so that the body arrives as bytes that the transport decodes itself.
+
+## 29. Bodies are decoded with the web `DecompressionStream`
+
+Date: 2026-12-04
+
+MET answers with `Content-Encoding: gzip` for some products and with no encoding for others (Tidalwater), so the transport decodes what it is given. `gzip` and `x-gzip` are decoded, and `deflate` is decoded in the zlib form with a fall back to the raw form. An empty or `identity` encoding is returned as it is. Any other encoding fails the request with a plain error naming the encoding.
+
+The decoding uses the global `DecompressionStream` rather than `node:zlib`, because the n8n Cloud rule for community nodes refuses imports of modules outside its allow-list, and `zlib` is not on it.
+
+A body whose content type is `application/json` is parsed as JSON. Any other body is read as UTF-8 text, with the leading space of Tidalwater's first line kept. A JSON body that does not parse fails with the parser's error; bodies that do not parse are ROA-22's task.
+
+Risk for the node that uses this: n8n's HTTP helper may decode gzip itself. If it does, the transport would receive bytes that are not compressed and fail to decode them. The node issue must check this against n8n's helper before it is wired in.
+
+## 30. Altitude is rounded to whole metres with the coordinate rules and refused outside -500 to 9000
+
+Date: 2026-12-04
+
+`prepareAltitude(node, altitude)` in `nodes/MetNorwayWeather/altitude.ts` rounds an optional Altitude to the nearest whole metre, halves away from zero, on the shortest decimal form of the value, and checks the rounded value against -500 to 9000 (R-CO-04). It returns the text for the query, or `undefined` when no Altitude is given, and throws a `NodeOperationError` before any request for a refused value. It reuses `toPlainDecimal` and `roundToDecimalPlaces` from `coordinates.ts`, which are now exported, so the two inputs round by one rule.
+
+Choices the issue left open:
+
+- An empty text, as well as no value, counts as not set and sends nothing. A form field left empty arrives as an empty text, and the issue says an empty Altitude is simply not sent.
+- The bounds -500 and 9000 are the ones the issue gives. MET states no range, so they are the node's own choice.
+- Zero is sent as `0` even when the input is a small negative fraction such as `-0.4`, the same rule as for coordinates (R-CO-02).
+- The refusal messages are the node's own words. The issue names no message text for Altitude.
+## 31. The credential is a declarative test, and authenticate refuses a Contact the node would refuse
+
+Date: 2026-12-04
+
+The credential test is an `ICredentialTestRequest`, not an `ICredentialTestFunction`. A test function can only send with `this.helpers.request`, which the n8n linter rejects as deprecated. The request is `GET https://api.met.no/weatherapi/locationforecast/2.0/status.json` (R-ID-08), with no expressions in it.
+
+`authenticate` is where a refused Contact stops the test (R-ID-09). It runs before the request is sent and throws when `checkContact` refuses the Contact, so nothing is sent. Otherwise it returns the request with the `User-Agent` from `buildUserAgent`. The reason for the refusal is put in the thrown error's text, because the specification gives no message for a failed credential test.
+
+This is how n8n's `n8n-workflow` 3.4.1 types describe the declarative test, and the acceptance steps follow the same model. The installed n8n was not run here, so whether n8n reports a throw from `authenticate` as a failed test is not checked against a live installation.
+
+## 32. The credential type: name, one Contact field, a built-in icon and the package homepage
+
+Date: 2026-12-04
+
+The class is `MetNorwayWeatherApi` in `credentials/MetNorwayWeatherApi.credentials.ts`. Its name is `metNorwayWeatherApi`. The one field is `contact`, a plain string field, required, with the empty default and no password option (R-ID-01, R-ID-02). The name of the field is a choice the issue leaves open. The acceptance steps read it from the field's `displayName`.
+
+Choices the issue leaves open:
+
+- The credential needs an `icon` and a `documentationUrl` for the n8n linter to pass. No icon file is added, because the icon is ROA-37. The icon is the built-in Font Awesome `fa:cloud`, which needs no file and no binary. ROA-37 may replace it with an SVG.
+- The `documentationUrl` is the package homepage, the only page that exists for the package.
+- No `placeholder` is given. The Contact placeholder and its example are ROA-35.
+
+The file is listed in `n8n.credentials` in `package.json`. Only the credential is listed. The helper in `nodes/MetNorwayWeather/credential.ts` is not a node and is not listed.
+
+## 33. getContact stops every request when the credential or its Contact cannot be used
+
+Date: 2026-12-04
+
+`getContact(context)` in `nodes/MetNorwayWeather/credential.ts` is called before every request. It reads the credential of type `metNorwayWeatherApi` and passes the Contact to `checkContact`. When no credential is selected, or the Contact is refused, it throws a `NodeOperationError` with the message `The Contact in the MET Norway Weather API credential cannot be used` and the description the specification gives (R-ID-07). The error is an input error, not an API error, because no response from MET exists.
+
+Choices the issue leaves open:
+
+- Any failure to read the credential is treated as "no credential", so the same error is given for a missing selection and for a credential that cannot be read. The underlying n8n message is not shown, because the issue fixes the message.
+- The specific reason that `checkContact` gives (for example "The host ... must contain a dot.") is not shown to the user, because the issue fixes the description word for word. The reason is kept in the credential's authenticate error for the credential test, where no description is given.
+- A usable Contact is returned trimmed, which is the value `buildUserAgent` sends.
