@@ -113,3 +113,17 @@ Date: 2026-12-04
 
 The pull request guard rejects these file names in every folder, together with the settings folders of those tools, `.vscode/` and `.devcontainer/` among them. The names are listed in `.github/scripts/pr-guard.sh` and not here, so that this document keeps to entry 12 and names no tool or vendor. The repository keeps one set of instructions, `AGENTS.md` at the top, and it changes outside pull requests.
 
+
+## 16. Latitude and longitude are rounded on their decimal digits
+
+Date: 2026-12-04
+
+The node rounds a coordinate to four decimals on its decimal digits, not with binary arithmetic, so that 59.91395 goes out as 59.914 although its binary form lies just below the half (R-CO-01). A number is first written in its shortest form, which JavaScript gives, and an exponent form is expanded to plain digits. Text is taken as written. Halves round away from zero, and rounding never cuts digits off.
+
+The rounded text has no trailing zeros, no exponent and no minus sign on zero (R-CO-02). The range check runs after rounding, so 90.00004 is accepted as 90 and 90.00005 is refused (R-CO-03).
+
+Choices the issue left open:
+
+- Text is accepted only as an optional minus sign, digits, and optionally a dot and more digits. A leading plus, a trailing dot, a leading dot, spaces, and exponent notation such as `6e1` are refused as not dot-decimal. The reason is that the text is sent as written, and MET takes only plain decimals.
+- A refused value gives a `NodeOperationError` whose message names the parameter (`Latitude` or `Longitude`). It is an input error, not a `NodeApiError`, because no response from MET exists.
+- The module is `nodes/MetNorwayWeather/coordinates.ts`, which the acceptance tests import. It is not yet listed in the `n8n` section of `package.json`, because no node is listed until the first node is added.
