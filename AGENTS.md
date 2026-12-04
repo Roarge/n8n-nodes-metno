@@ -58,7 +58,7 @@ An automatic check rejects a pull request that changes any of these protected pa
 - `.npmrc`, `.nvmrc`, `.node-version`, `.tool-versions`, `.yarnrc` files, `.pnpmfile.cjs` and `pnpm-workspace.yaml`
 - a `tsconfig.json`, `tsconfig.*.json` or `package.json` below the top folder
 - `.gitmodules` and anything under `.husky/`
-- in any folder, a file that coding agents or editors read as instructions or settings: `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.cursorrules`, `.mcp.json` and the like, and anything under `.claude/`, `.cursor/`, `.codex/`, `.vscode/` or `.devcontainer/`
+- in any folder, a file or folder that coding agents or editors read as instructions or settings, such as a second `AGENTS.md`, an `.mcp.json`, or anything under `.vscode/` or `.devcontainer/` (`.github/scripts/pr-guard.sh` has the full list of names)
 - `package-lock.json`, and the `scripts`, `dependencies`, `devDependencies` and `peerDependencies` sections of `package.json` (other fields, such as `n8n`, may change)
 
 It also rejects a pull request that edits acceptance tests, deletes or renames a test file, marks a test as skipped or focused, or comes from a branch under `issue/` without an issue key. If you need a protected file changed, say so in your hand-over summary.

@@ -109,7 +109,7 @@ The list names what is known to be loaded. A list of the paths a pull request ma
 
 Date: 2026-12-04
 
-`AGENTS.md` at the top of the repository was already protected. A pull request could still add an `AGENTS.md` in a subfolder, a `CLAUDE.md`, a `.claude/settings.json` or an `.mcp.json`. Coding agents and editors read such files when the repository is opened, and some of them hold commands that are then run. A file of that kind arriving in a change would act on whoever opens the repository next, person or agent, without having been asked for.
+`AGENTS.md` at the top of the repository was already protected. A pull request could still add an `AGENTS.md` in a subfolder, an `.mcp.json`, or one of the instruction and settings files that particular coding agents and editors look for under names of their own. Coding agents and editors read such files when the repository is opened, and some of them hold commands that are then run. A file of that kind arriving in a change would act on whoever opens the repository next, person or agent, without having been asked for.
 
-The pull request guard rejects these file names in every folder, together with anything under `.claude/`, `.cursor/`, `.codex/`, `.vscode/` and `.devcontainer/`. The repository keeps one set of instructions, `AGENTS.md` at the top, and it changes outside pull requests.
+The pull request guard rejects these file names in every folder, together with the settings folders of those tools, `.vscode/` and `.devcontainer/` among them. The names are listed in `.github/scripts/pr-guard.sh` and not here, so that this document keeps to entry 12 and names no tool or vendor. The repository keeps one set of instructions, `AGENTS.md` at the top, and it changes outside pull requests.
 
