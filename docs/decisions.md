@@ -221,3 +221,39 @@ The decoding uses the global `DecompressionStream` rather than `node:zlib`, beca
 A body whose content type is `application/json` is parsed as JSON. Any other body is read as UTF-8 text, with the leading space of Tidalwater's first line kept. A JSON body that does not parse fails with the parser's error; bodies that do not parse are ROA-22's task.
 
 Risk for the node that uses this: n8n's HTTP helper may decode gzip itself. If it does, the transport would receive bytes that are not compressed and fail to decode them. The node issue must check this against n8n's helper before it is wired in.
+
+## 30. The credential is a declarative test, and authenticate refuses a Contact the node would refuse
+
+Date: 2026-12-04
+
+The credential test is an `ICredentialTestRequest`, not an `ICredentialTestFunction`. A test function can only send with `this.helpers.request`, which the n8n linter rejects as deprecated. The request is `GET https://api.met.no/weatherapi/locationforecast/2.0/status.json` (R-ID-08), with no expressions in it.
+
+`authenticate` is where a refused Contact stops the test (R-ID-09). It runs before the request is sent and throws when `checkContact` refuses the Contact, so nothing is sent. Otherwise it returns the request with the `User-Agent` from `buildUserAgent`. The reason for the refusal is put in the thrown error's text, because the specification gives no message for a failed credential test.
+
+This is how n8n's `n8n-workflow` 3.4.1 types describe the declarative test, and the acceptance steps follow the same model. The installed n8n was not run here, so whether n8n reports a throw from `authenticate` as a failed test is not checked against a live installation.
+
+## 31. The credential type: name, one Contact field, a built-in icon and the package homepage
+
+Date: 2026-12-04
+
+The class is `MetNorwayWeatherApi` in `credentials/MetNorwayWeatherApi.credentials.ts`. Its name is `metNorwayWeatherApi`. The one field is `contact`, a plain string field, required, with the empty default and no password option (R-ID-01, R-ID-02). The name of the field is a choice the issue leaves open. The acceptance steps read it from the field's `displayName`.
+
+Choices the issue leaves open:
+
+- The credential needs an `icon` and a `documentationUrl` for the n8n linter to pass. No icon file is added, because the icon is ROA-37. The icon is the built-in Font Awesome `fa:cloud`, which needs no file and no binary. ROA-37 may replace it with an SVG.
+- The `documentationUrl` is the package homepage, the only page that exists for the package.
+- No `placeholder` is given. The Contact placeholder and its example are ROA-35.
+
+The file is listed in `n8n.credentials` in `package.json`. Only the credential is listed. The helper in `nodes/MetNorwayWeather/credential.ts` is not a node and is not listed.
+
+## 32. getContact stops every request when the credential or its Contact cannot be used
+
+Date: 2026-12-04
+
+`getContact(context)` in `nodes/MetNorwayWeather/credential.ts` is called before every request. It reads the credential of type `metNorwayWeatherApi` and passes the Contact to `checkContact`. When no credential is selected, or the Contact is refused, it throws a `NodeOperationError` with the message `The Contact in the MET Norway Weather API credential cannot be used` and the description the specification gives (R-ID-07). The error is an input error, not an API error, because no response from MET exists.
+
+Choices the issue leaves open:
+
+- Any failure to read the credential is treated as "no credential", so the same error is given for a missing selection and for a credential that cannot be read. The underlying n8n message is not shown, because the issue fixes the message.
+- The specific reason that `checkContact` gives (for example "The host ... must contain a dot.") is not shown to the user, because the issue fixes the description word for word. The reason is kept in the credential's authenticate error for the credential test, where no description is given.
+- A usable Contact is returned trimmed, which is the value `buildUserAgent` sends.
