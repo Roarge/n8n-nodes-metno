@@ -45,11 +45,13 @@
 	],
 	"n8n": {
 		"n8nNodesApiVersion": 1,
-		"strict": false,
+		"strict": true,
 		"credentials": [
 			"dist/credentials/MetNorwayWeatherApi.credentials.js"
 		],
-		"nodes": []
+		"nodes": [
+			"dist/nodes/MetNorwayWeather/MetNorwayWeather.node.js"
+		]
 	},
 	"devDependencies": {
 		"@n8n/node-cli": "1.4.2",
