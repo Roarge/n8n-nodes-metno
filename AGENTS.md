@@ -56,6 +56,7 @@ An automatic check rejects a pull request that changes any of these protected pa
 - `vitest.config.mts`, `tsconfig.json` and `tsconfig.typecheck.json`
 - in any folder, a file a tool could load in place of a configuration file: another `vitest.config.*`, `vite.config.*` or `vitest.workspace.*`, an `eslint.config.*` other than `eslint.config.mjs` at the top, or an `.eslintrc` or `.eslintignore` file
 - `.npmrc`, `.nvmrc`, `.node-version`, `.tool-versions`, `.yarnrc` files, `.pnpmfile.cjs` and `pnpm-workspace.yaml`
+- a `tsconfig.json`, `tsconfig.*.json` or `package.json` below the top folder
 - `.gitmodules` and anything under `.husky/`
 - `package-lock.json`, and the `scripts`, `dependencies`, `devDependencies` and `peerDependencies` sections of `package.json` (other fields, such as `n8n`, may change)
 

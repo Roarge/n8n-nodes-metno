@@ -101,4 +101,6 @@ The pull request guard now rejects every `vitest.config.*`, `vite.config.*` and 
 
 The same reasoning covers the files that choose the Node.js version and steer the package manager: `.npmrc`, `.nvmrc`, `.node-version`, `.tool-versions`, `.yarnrc` files, `.pnpmfile.cjs` and `pnpm-workspace.yaml`. CI reads the Node.js version from `.nvmrc`, and an `.npmrc` can change how every `npm` command in the checks behaves. The guard also rejects `.gitmodules` and anything under `.husky/`, since neither a submodule nor a git hook has a place in a change to this package.
 
+A `tsconfig.json`, a `tsconfig.*.json` or a `package.json` below the top folder is rejected for the same reason: the tools that compile and run the tests read the nearest one, and no change to this package needs a second.
+
 The list names what is known to be loaded. A list of the paths a pull request may change would be stricter, and it is left until the first nodes show which paths a normal change needs.

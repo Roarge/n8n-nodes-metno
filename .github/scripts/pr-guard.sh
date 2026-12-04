@@ -20,6 +20,7 @@
 #     than eslint.config.mjs at the top, or an .eslintrc or .eslintignore file
 #   - changes .npmrc, .nvmrc, .node-version, .tool-versions, a .yarnrc file, .pnpmfile.cjs or
 #     pnpm-workspace.yaml
+#   - adds a tsconfig.json, tsconfig.*.json or package.json below the top folder
 #   - adds .gitmodules or anything under .husky/
 #   - changes the scripts, dependencies, devDependencies or peerDependencies of package.json
 #   - comes from a branch under issue/ whose name does not start with an issue key and a slug
@@ -103,6 +104,12 @@ while IFS= read -r -d '' status && IFS= read -r -d '' path; do
 				fail "$path: the lint configuration is eslint.config.mjs. A file of this name could be loaded in its place." ;;
 		esac
 	fi
+
+	# The compiler settings and the package manifest live at the top and nowhere else.
+	case "$path" in
+		*/tsconfig.json | */tsconfig.*.json | */package.json)
+			fail "$path: a tsconfig or package.json below the top folder is not accepted in pull requests." ;;
+	esac
 
 	if [[ "$path" =~ ^test/acceptance/([^/]+)/ ]]; then
 		touched_keys+=("${BASH_REMATCH[1]}")
