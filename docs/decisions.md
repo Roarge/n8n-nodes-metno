@@ -179,3 +179,17 @@ Choices the issue left open:
 - A space around an otherwise valid Offset, such as ` +01:00` or `+01:00 `, is refused and not trimmed. The user sees the error and corrects the field, and no value is silently changed.
 - The refusal message names the form and the range. The error carries a description with the accepted form. No wording was given by the issue, so these are the node's own words.
 - `-00:30` and similar negative offsets within the range are accepted as typed. Only `-00:00` is refused, as the rule for GMT requires.
+
+## 26. The User-Agent is built in `credentials/userAgent.ts` from the version of `package.json`
+
+Date: 2026-12-04
+
+`buildUserAgent(contact)` returns `n8n-nodes-metno/<version> <contact>`. The version is read by importing `package.json` in the module, so a release needs no change in the node: the build emits a copy of `package.json` into `dist/`, next to the compiled module, and the import resolves there. A constant typed by hand would drift from the manifest, which is what R-ID-03 is meant to prevent.
+
+Choices the issue left open:
+
+- The Contact is trimmed with the JavaScript `trim`, the same rule as the Contact check (entry 17). Nothing else is changed: no scheme is added and the letter case is kept.
+- The function does not judge the Contact. Its callers pass only a Contact that the Contact check accepts (ROA-5), and the refusal is ROA-7's.
+- The function takes its one argument and reads no file at run time, so no node or credential code touches the file system (AGENTS.md).
+
+Test support: `features/steps/contact.steps.mts` keeps its Contacts in the world of each scenario instead of in module variables, and reads `state.contact` for the single-text step, which `test/acceptance/ROA-6` defines. Without this, the scenarios of `features/contact.feature` that use the single-text step would fail.
