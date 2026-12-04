@@ -221,3 +221,16 @@ The decoding uses the global `DecompressionStream` rather than `node:zlib`, beca
 A body whose content type is `application/json` is parsed as JSON. Any other body is read as UTF-8 text, with the leading space of Tidalwater's first line kept. A JSON body that does not parse fails with the parser's error; bodies that do not parse are ROA-22's task.
 
 Risk for the node that uses this: n8n's HTTP helper may decode gzip itself. If it does, the transport would receive bytes that are not compressed and fail to decode them. The node issue must check this against n8n's helper before it is wired in.
+
+## 30. Altitude is rounded to whole metres with the coordinate rules and refused outside -500 to 9000
+
+Date: 2026-12-04
+
+`prepareAltitude(node, altitude)` in `nodes/MetNorwayWeather/altitude.ts` rounds an optional Altitude to the nearest whole metre, halves away from zero, on the shortest decimal form of the value, and checks the rounded value against -500 to 9000 (R-CO-04). It returns the text for the query, or `undefined` when no Altitude is given, and throws a `NodeOperationError` before any request for a refused value. It reuses `toPlainDecimal` and `roundToDecimalPlaces` from `coordinates.ts`, which are now exported, so the two inputs round by one rule.
+
+Choices the issue left open:
+
+- An empty text, as well as no value, counts as not set and sends nothing. A form field left empty arrives as an empty text, and the issue says an empty Altitude is simply not sent.
+- The bounds -500 and 9000 are the ones the issue gives. MET states no range, so they are the node's own choice.
+- Zero is sent as `0` even when the input is a small negative fraction such as `-0.4`, the same rule as for coordinates (R-CO-02).
+- The refusal messages are the node's own words. The issue names no message text for Altitude.
