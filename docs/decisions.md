@@ -1,6 +1,6 @@
 # Decisions
 
-A log of design choices and the reason for each. This file holds entries 1 to 25 and gets no new ones. From 4 December 2026 the choices made for an issue are in a file of their own under `docs/decisions/`, named after the issue, so that two changes open at the same time do not edit the same lines. Do not rewrite old entries. If a choice is reversed, the file of the issue that reverses it says so and names the entry.
+A log of design choices and the reason for each. This file holds entries 1 to 33 and gets no new ones. From 4 December 2026 the choices made for an issue are in a file of their own under `docs/decisions/`, named after the issue, so that two changes open at the same time do not edit the same lines. Do not rewrite old entries. If a choice is reversed, the file of the issue that reverses it says so and names the entry.
 
 ## 1. Vitest as the test runner
 
