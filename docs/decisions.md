@@ -193,3 +193,31 @@ Choices the issue left open:
 - The function takes its one argument and reads no file at run time, so no node or credential code touches the file system (AGENTS.md).
 
 Test support: `features/steps/contact.steps.mts` keeps its Contacts in the world of each scenario instead of in module variables, and reads `state.contact` for the single-text step, which `test/acceptance/ROA-6` defines. Without this, the scenarios of `features/contact.feature` that use the single-text step would fail.
+
+## 27. Requests of one execution run one at a time, 200 ms apart
+
+Date: 2026-12-04
+
+`createMetRequester(send, contact)` in `nodes/MetNorwayWeather/transport.ts` returns a function for one execution. Each call joins a queue: the request starts only when the one before it has settled, and no earlier than 200 ms after the earlier request's start (R-REQ-04). The gap counts from the start, so a request that ends in a network fault still leaves the 200 ms before the next (ROA-8 scenario 7). A new execution gets a new queue and starts at once, because the issue spaces requests within one execution only.
+
+The 200 ms is the value R-REQ-04 gives. It keeps one node at a quarter of MET's limit of 20 requests a second.
+
+## 28. The transport never sends a request again, and leaves the status to the caller
+
+Date: 2026-12-04
+
+Each call of the returned function sends exactly one request. A failing status (403, 429, 5xx) or a network fault (`ECONNRESET`, `ECONNREFUSED`) is not retried, because R-REQ-05 leaves retrying to the n8n settings a user chooses. The transport resolves with the status code, the headers and the body for any answer that arrives, and rejects only when there is no answer. How a failing status is reported is ROA-21's task, so the transport does not turn statuses into errors.
+
+The HTTP helper is called with `ignoreHttpStatusErrors: true`, so that n8n does not throw on a failing status before the transport sees it. It is called with `encoding: 'arraybuffer'` and `returnFullResponse: true` so that the body arrives as bytes that the transport decodes itself.
+
+## 29. Bodies are decoded with the web `DecompressionStream`
+
+Date: 2026-12-04
+
+MET answers with `Content-Encoding: gzip` for some products and with no encoding for others (Tidalwater), so the transport decodes what it is given. `gzip` and `x-gzip` are decoded, and `deflate` is decoded in the zlib form with a fall back to the raw form. An empty or `identity` encoding is returned as it is. Any other encoding fails the request with a plain error naming the encoding.
+
+The decoding uses the global `DecompressionStream` rather than `node:zlib`, because the n8n Cloud rule for community nodes refuses imports of modules outside its allow-list, and `zlib` is not on it.
+
+A body whose content type is `application/json` is parsed as JSON. Any other body is read as UTF-8 text, with the leading space of Tidalwater's first line kept. A JSON body that does not parse fails with the parser's error; bodies that do not parse are ROA-22's task.
+
+Risk for the node that uses this: n8n's HTTP helper may decode gzip itself. If it does, the transport would receive bytes that are not compressed and fail to decode them. The node issue must check this against n8n's helper before it is wired in.
