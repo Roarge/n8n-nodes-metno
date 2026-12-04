@@ -114,7 +114,45 @@ Date: 2026-12-04
 The pull request guard rejects these file names in every folder, together with the settings folders of those tools, `.vscode/` and `.devcontainer/` among them. The names are listed in `.github/scripts/pr-guard.sh` and not here, so that this document keeps to entry 12 and names no tool or vendor. The repository keeps one set of instructions, `AGENTS.md` at the top, and it changes outside pull requests.
 
 
-## 16. Latitude and longitude are rounded on their decimal digits
+## 16. The Contact check is one pure function in `credentials/contact.ts`
+
+Date: 2026-12-04
+
+ROA-5 needs a yes or no answer on a Contact that the credential, every request and the credential test all use. The check takes the Contact text and returns whether it can be used, with a reason for a refusal. It reads no file, no environment variable and no network. The file sits under `credentials/` because the build compiles that folder and the type check covers it. Helper code under `shared/` would be neither built nor type-checked, since the configurations list only `credentials/` and `nodes/`.
+
+## 17. The Contact is trimmed, then judged, and length counts characters
+
+Date: 2026-12-04
+
+The value is trimmed with the JavaScript `trim`, which also removes non-breaking and other Unicode spaces at the ends. The 200-character limit counts characters, meaning code points, so an astral symbol such as an emoji counts once. Counting UTF-16 code units would refuse a Contact of 150 emoji that a reader would count as 150 characters.
+
+## 18. Control characters and line breaks
+
+A Contact is refused if any code point is a C0 control (U+0000 to U+001F), a delete or C1 control (U+007F to U+009F), or the Unicode line separator U+2028 or paragraph separator U+2029. The check is a loop over code points rather than a regular expression, because the n8n lint rule `no-control-regex` rejects control characters in a pattern and its rules may not be disabled. Spaces inside a Contact are allowed, since the requirement names only control characters and line breaks.
+
+## 19. An email address or a web address
+
+A Contact with no `http://` or `https://` scheme (any letter case) and exactly one `@` is judged as an email address: the text before the `@` is the local part, which must be non-empty and may hold any character, including `/`, and the text after it is the host. A Contact with a scheme is a web address, and its host is the text after the scheme up to the first `/`, `?` or `#`. A Contact with no scheme and no `@` is a web address too. A Contact with no scheme and more than one `@` is refused. So `okhttp/drift@vaerlogg.no` is an email address, which lets the banned-name rule of R-ID-05 refuse it for the reason the issue gives.
+
+A web address may carry a user part before `@` and a port after the host. The user part is dropped and the port is dropped, so `https://drift@vaerlogg.no` and `vaerlogg.no:8080` are judged by `vaerlogg.no`. The requirements leave this open (see ROA-5), and the reserved-host rule must not be avoidable by adding a port. A value such as `vaerlogg.no/a@b` has an `@` with no scheme, so it is an email address with the host `b`, and it is refused for having no dot in the host.
+
+## 20. What a usable host is
+
+A host, once lower-cased and with one trailing dot removed, is usable only if it has no whitespace and none of the characters `/ \ ? # @ : [ ]`, contains a dot, and has no empty label, so `.no` and `vaerlogg..no` are refused. A trailing dot is one spelling of the same name, so `example.com.` is refused like `example.com`. Hosts are compared in lower case, so `EXAMPLE.COM` is refused: the requirements do not say whether host checks ignore case (see ROA-5), and refusing the spelling costs a user nothing. Non-ASCII letters in a host, such as `værlogg.no`, are not restricted.
+
+## 21. The reserved-host rule
+
+R-ID-06 refuses `example.com`, `example.net` and `example.org` and any subdomain of them, `localhost`, and any host ending in `.example`, `.test`, `.invalid` or `.localhost`. A host that only resembles one of them, such as `notexample.com` or `example.com.vaerlogg.no`, is not refused by this rule.
+
+## 22. Banned names, MET's examples and banned words
+
+MET's example contacts `acmeweathersite.com`, `support@acmeweathersite.com` and `github.com/acmeweatherapp` are refused only when the whole trimmed Contact equals one of them, ignoring case. `https://acmeweathersite.com` is not refused, because R-ID-05 names the contacts exactly. A Contact that contains `mytestapp` or `mozilla` anywhere is refused, ignoring case. A Contact equal to `okhttp`, `dalvik`, `fhttp` or `java`, ignoring case, or starting with one of them followed by `/`, is refused. `java.vaerlogg.no` and `javavaer.no` are not refused.
+
+## 23. Refusal reasons
+
+Each refusal carries an English reason for tests and for the message that ROA-7 writes. The reasons are not the user-facing text of R-ID-07, which ROA-7 owns.
+
+## 24. Latitude and longitude are rounded on their decimal digits
 
 Date: 2026-12-04
 
