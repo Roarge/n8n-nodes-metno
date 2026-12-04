@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Latitude and longitude are rounded to four decimals, halves away from zero, and sent in their shortest decimal form. A latitude outside -90 to 90 or a longitude outside -180 to 180 after rounding, or a value that is not a finite dot-decimal number, is refused before any request, with an input error naming the parameter.
 - Project set-up: package metadata, n8n build and lint tooling, type check, Vitest unit tests and Gherkin scenarios, a guard that blocks network access in tests, CI, a pull request guard, a publish workflow (disabled for now) and contributor instructions. The package contains no node yet.
 - The specification in `docs/specification.md`, its requirements in `docs/requirements.md`, and responses recorded from the MET Norway Weather API in `test/fixtures/`. Pull requests cannot change them.
 - The pull request guard rejects a file that a tool would load in place of a protected configuration file, and rejects submodules and git hooks.
