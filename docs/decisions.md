@@ -222,7 +222,19 @@ A body whose content type is `application/json` is parsed as JSON. Any other bod
 
 Risk for the node that uses this: n8n's HTTP helper may decode gzip itself. If it does, the transport would receive bytes that are not compressed and fail to decode them. The node issue must check this against n8n's helper before it is wired in.
 
-## 30. The credential is a declarative test, and authenticate refuses a Contact the node would refuse
+## 30. Altitude is rounded to whole metres with the coordinate rules and refused outside -500 to 9000
+
+Date: 2026-12-04
+
+`prepareAltitude(node, altitude)` in `nodes/MetNorwayWeather/altitude.ts` rounds an optional Altitude to the nearest whole metre, halves away from zero, on the shortest decimal form of the value, and checks the rounded value against -500 to 9000 (R-CO-04). It returns the text for the query, or `undefined` when no Altitude is given, and throws a `NodeOperationError` before any request for a refused value. It reuses `toPlainDecimal` and `roundToDecimalPlaces` from `coordinates.ts`, which are now exported, so the two inputs round by one rule.
+
+Choices the issue left open:
+
+- An empty text, as well as no value, counts as not set and sends nothing. A form field left empty arrives as an empty text, and the issue says an empty Altitude is simply not sent.
+- The bounds -500 and 9000 are the ones the issue gives. MET states no range, so they are the node's own choice.
+- Zero is sent as `0` even when the input is a small negative fraction such as `-0.4`, the same rule as for coordinates (R-CO-02).
+- The refusal messages are the node's own words. The issue names no message text for Altitude.
+## 31. The credential is a declarative test, and authenticate refuses a Contact the node would refuse
 
 Date: 2026-12-04
 
@@ -232,7 +244,7 @@ The credential test is an `ICredentialTestRequest`, not an `ICredentialTestFunct
 
 This is how n8n's `n8n-workflow` 3.4.1 types describe the declarative test, and the acceptance steps follow the same model. The installed n8n was not run here, so whether n8n reports a throw from `authenticate` as a failed test is not checked against a live installation.
 
-## 31. The credential type: name, one Contact field, a built-in icon and the package homepage
+## 32. The credential type: name, one Contact field, a built-in icon and the package homepage
 
 Date: 2026-12-04
 
@@ -246,7 +258,7 @@ Choices the issue leaves open:
 
 The file is listed in `n8n.credentials` in `package.json`. Only the credential is listed. The helper in `nodes/MetNorwayWeather/credential.ts` is not a node and is not listed.
 
-## 32. getContact stops every request when the credential or its Contact cannot be used
+## 33. getContact stops every request when the credential or its Contact cannot be used
 
 Date: 2026-12-04
 
