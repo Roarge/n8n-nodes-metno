@@ -44,8 +44,8 @@ Source: https://api.met.no/doc/TermsOfService
 3. Tests never call the live API. Use recorded responses saved under `test/fixtures/`. A guard loaded into every test fails any test that makes a real network call.
 4. Acceptance tests under `test/acceptance/<issue-key>/` are frozen. Read `test/acceptance/README.md`. If one looks wrong, say so in the summary you hand over with your work, which goes into the pull request description. Never edit it.
 5. Make small commits with plain, descriptive messages. Do not name the tool, model or vendor used to write a change, in commit messages, code, comments, file names or your hand-over summary, and add no co-author or generated-by line. A change is judged on what it does.
-6. Add an entry to `CHANGELOG.md` for every change a user of the node would notice.
-7. Add an entry to `docs/decisions.md` for every design choice, with the reason.
+6. Add an entry to `CHANGELOG.md` for every change a user of the node would notice, at the end of the list under the current heading.
+7. Record every design choice, with the reason, in `docs/decisions/<issue-key>.md`, one file for each issue, for example `docs/decisions/ROA-10.md`. Create the file if the issue has none. Add nothing to `docs/decisions.md`, which holds the earlier entries. Two changes that are open at the same time then never edit the same lines.
 8. Run `npm run check` before you finish. It runs lint, type check, build and all tests.
 
 An automatic check rejects a pull request that changes any of these protected paths:
@@ -78,5 +78,5 @@ Test files use the `.mts` extension because the n8n linter checks every `.ts` fi
 - The issue's acceptance tests pass, unchanged from their newest `tests/<issue-key>/v<n>` tag.
 - New behaviour has tests written before the code.
 - `npm run check` passes on Node 24.
-- `CHANGELOG.md` and `docs/decisions.md` are up to date.
+- `CHANGELOG.md` and the issue's file under `docs/decisions/` are up to date.
 - Your hand-over summary, which goes into the pull request description, describes what changed and names any acceptance test you think is wrong.
