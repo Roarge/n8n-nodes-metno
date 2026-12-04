@@ -8,8 +8,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Latitude and longitude are rounded to four decimals, halves away from zero, and sent in their shortest decimal form. A latitude outside -90 to 90 or a longitude outside -180 to 180 after rounding, or a value that is not a finite dot-decimal number, is refused before any request, with an input error naming the parameter.
 - Project set-up: package metadata, n8n build and lint tooling, type check, Vitest unit tests and Gherkin scenarios, a guard that blocks network access in tests, CI, a pull request guard, a publish workflow (disabled for now) and contributor instructions. The package contains no node yet.
 - The specification in `docs/specification.md`, its requirements in `docs/requirements.md`, and responses recorded from the MET Norway Weather API in `test/fixtures/`. Pull requests cannot change them.
 - The pull request guard rejects a file that a tool would load in place of a protected configuration file, and rejects submodules and git hooks.
 - The pull request guard rejects files that coding agents and editors read as instructions or settings.
+- A check that decides whether a Contact can be used: an email address or a web address with a dotted host, at most 200 characters, on one line, and not an example host, one of MET's example contacts, or a banned client name (R-ID-04 to R-ID-06). The credential does not use it yet.
 - The Offset check for the sun and moon operations: the Offset must be `+HH:MM` or `-HH:MM` from `-12:00` to `+15:00`. `-00:00` and any other form are refused before a request is made, and a `+` is sent as `%2B`.
