@@ -104,3 +104,12 @@ The same reasoning covers the files that choose the Node.js version and steer th
 A `tsconfig.json`, a `tsconfig.*.json` or a `package.json` below the top folder is rejected for the same reason: the tools that compile and run the tests read the nearest one, and no change to this package needs a second.
 
 The list names what is known to be loaded. A list of the paths a pull request may change would be stricter, and it is left until the first nodes show which paths a normal change needs.
+
+## 15. Instructions and settings for coding agents are not changed in pull requests
+
+Date: 2026-12-04
+
+`AGENTS.md` at the top of the repository was already protected. A pull request could still add an `AGENTS.md` in a subfolder, a `CLAUDE.md`, a `.claude/settings.json` or an `.mcp.json`. Coding agents and editors read such files when the repository is opened, and some of them hold commands that are then run. A file of that kind arriving in a change would act on whoever opens the repository next, person or agent, without having been asked for.
+
+The pull request guard rejects these file names in every folder, together with anything under `.claude/`, `.cursor/`, `.codex/`, `.vscode/` and `.devcontainer/`. The repository keeps one set of instructions, `AGENTS.md` at the top, and it changes outside pull requests.
+

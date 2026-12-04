@@ -22,6 +22,9 @@
 #     pnpm-workspace.yaml
 #   - adds a tsconfig.json, tsconfig.*.json or package.json below the top folder
 #   - adds .gitmodules or anything under .husky/
+#   - adds or changes, in any folder, a file that coding agents or editors read as instructions
+#     or settings: AGENTS.md, CLAUDE.md, GEMINI.md, .cursorrules, .mcp.json and the like, or
+#     anything under .claude/, .cursor/, .codex/, .vscode/ or .devcontainer/
 #   - changes the scripts, dependencies, devDependencies or peerDependencies of package.json
 #   - comes from a branch under issue/ whose name does not start with an issue key and a slug
 #   - leaves test/acceptance/<issue-key>/ different from the newest tag tests/<issue-key>/v<n>,
@@ -104,6 +107,16 @@ while IFS= read -r -d '' status && IFS= read -r -d '' path; do
 				fail "$path: the lint configuration is eslint.config.mjs. A file of this name could be loaded in its place." ;;
 		esac
 	fi
+
+	# Files that coding agents and editors read as instructions or settings, in every folder.
+	case "$path" in
+		.claude/* | */.claude/* | .cursor/* | */.cursor/* | .codex/* | */.codex/* | .vscode/* | */.vscode/* | .devcontainer/* | */.devcontainer/*)
+			fail "$path: settings for coding agents and editors are not accepted in pull requests." ;;
+	esac
+	case "${path##*/}" in
+		AGENTS.md | AGENTS.override.md | CLAUDE.md | CLAUDE.local.md | GEMINI.md | .cursorrules | .mcp.json | .clinerules | .windsurfrules | copilot-instructions.md)
+			fail "$path: instructions and settings for coding agents are not changed in pull requests." ;;
+	esac
 
 	# The compiler settings and the package manifest live at the top and nowhere else.
 	case "$path" in
