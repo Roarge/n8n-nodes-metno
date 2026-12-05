@@ -25,6 +25,7 @@ import { isInlandAnswer, oceanCoverage, oceanInlandError, oceanProduct, simplify
 import { prepareOffset } from './offset';
 import { simplifyForecast } from './simplify';
 import { simplifySunMoon, type SunMoonOperation } from './sunMoon';
+import { prepareHarbour, readTideTable, tidePath, tideProduct, unreadableError } from './tide';
 import { buildSource, creditSource, oceanItemSource, sunMoonSource } from './source';
 import { createMetRequester } from './transport';
 
@@ -82,6 +83,10 @@ export class MetNorwayWeather implements INodeType {
 					{
 						name: 'Sun and Moon',
 						value: 'sunAndMoon',
+					},
+					{
+						name: 'Tide',
+						value: 'tide',
 					},
 				],
 				default: 'forecast',
@@ -173,6 +178,26 @@ export class MetNorwayWeather implements INodeType {
 				default: 'sun',
 			},
 			{
+				displayName: 'Operation',
+				name: 'operation',
+				type: 'options',
+				noDataExpression: true,
+				displayOptions: {
+					show: {
+						resource: ['tide'],
+					},
+				},
+				options: [
+					{
+						name: 'Get',
+						value: 'get',
+						action: 'Get a tide forecast for a harbour',
+						description: 'Get the water level forecast for a harbour, in ten-minute steps',
+					},
+				],
+				default: 'get',
+			},
+			{
 				displayName: 'Detail',
 				name: 'detail',
 				type: 'options',
@@ -203,7 +228,7 @@ export class MetNorwayWeather implements INodeType {
 				type: 'options',
 				displayOptions: {
 					show: {
-						resource: ['forecast', 'nowcast', 'oceanForecast', 'sunAndMoon'],
+						resource: ['forecast', 'nowcast', 'oceanForecast', 'sunAndMoon', 'tide'],
 						operation: ['get', 'sun', 'moon'],
 					},
 				},
@@ -212,7 +237,7 @@ export class MetNorwayWeather implements INodeType {
 						name: 'Simplified',
 						value: 'simplified',
 						description:
-							'Forecast, Nowcast and Ocean Forecast: one item per time step, with each value named by its path and its unit in units. Sun and Moon: four items, one per event.',
+							'Forecast, Nowcast and Ocean Forecast: one item per time step, with each value named by its path and its unit in units. Sun and Moon: four items, one per event. Tide: one item per row of the table.',
 					},
 					{
 						name: 'Raw',
@@ -222,6 +247,19 @@ export class MetNorwayWeather implements INodeType {
 				],
 				default: 'raw',
 				description: 'The form of the output items',
+			},
+			{
+				displayName: 'Harbour',
+				name: 'harbour',
+				type: 'string',
+				required: true,
+				displayOptions: {
+					show: {
+						resource: ['tide'],
+						operation: ['get'],
+					},
+				},
+				default: '',
 			},
 			{
 				displayName: 'Latitude',
@@ -312,15 +350,23 @@ export class MetNorwayWeather implements INodeType {
 			const contact = await getContact(this);
 			const resource = String(this.getNodeParameter('resource', itemIndex, 'forecast'));
 			const output = String(this.getNodeParameter('output', itemIndex, 'raw'));
-			const coordinates = prepareCoordinates(
-				node,
-				this.getNodeParameter('latitude', itemIndex) as string,
-				this.getNodeParameter('longitude', itemIndex) as string,
-			);
+			// Latitude and Longitude are read only by the resources that take them.
+			const coordinatesOf = () =>
+				prepareCoordinates(
+					node,
+					this.getNodeParameter('latitude', itemIndex) as string,
+					this.getNodeParameter('longitude', itemIndex) as string,
+				);
 
 			let path: string;
 			let simplify: (body: unknown) => IDataObject[];
-			if (resource === 'sunAndMoon') {
+			if (resource === 'tide') {
+				// The Harbour is trimmed, lower-cased and sent percent-encoded as UTF-8 (R-TD-01).
+				const harbour = prepareHarbour(node, String(this.getNodeParameter('harbour', itemIndex, '')));
+				path = tidePath(harbour);
+				simplify = (body) => readTideTable(body)?.items ?? [];
+			} else if (resource === 'sunAndMoon') {
+				const coordinates = coordinatesOf();
 				// Date and Offset are checked before any request (R-SM-01, R-SM-02).
 				const operation = String(this.getNodeParameter('operation', itemIndex, 'sun')) as SunMoonOperation;
 				const date = prepareDate(node, String(this.getNodeParameter('date', itemIndex, '')));
@@ -337,6 +383,7 @@ export class MetNorwayWeather implements INodeType {
 			} else if (resource === 'oceanForecast') {
 				// Ocean Forecast takes latitude and longitude only (R-OC-01). The rounded coordinates
 				// are also the requested ones that a snapped item reports (R-OC-03).
+				const coordinates = coordinatesOf();
 				path = `/oceanforecast/2.0/complete?lat=${coordinates.latitude}&lon=${coordinates.longitude}`;
 				simplify = (body) =>
 					simplifyOcean(body, {
@@ -345,6 +392,7 @@ export class MetNorwayWeather implements INodeType {
 					});
 			} else if (resource === 'nowcast') {
 				// Nowcast has one product, complete, and takes the same optional altitude (R-NC-01).
+				const coordinates = coordinatesOf();
 				const altitude = prepareAltitude(node, this.getNodeParameter('altitude', itemIndex, '') as string);
 				let query = `lat=${coordinates.latitude}&lon=${coordinates.longitude}`;
 				if (altitude !== undefined) {
@@ -353,6 +401,7 @@ export class MetNorwayWeather implements INodeType {
 				path = `/nowcast/2.0/complete?${query}`;
 				simplify = (body) => simplifyNowcast(body);
 			} else {
+				const coordinates = coordinatesOf();
 				const detail = String(this.getNodeParameter('detail', itemIndex, 'compact'));
 				const altitude = prepareAltitude(node, this.getNodeParameter('altitude', itemIndex, '') as string);
 				let query = `lat=${coordinates.latitude}&lon=${coordinates.longitude}`;
@@ -379,7 +428,9 @@ export class MetNorwayWeather implements INodeType {
 							? { resource: 'Nowcast', coverage: nowcastCoverage }
 							: resource === 'oceanForecast'
 								? { resource: 'Ocean Forecast', coverage: oceanCoverage }
-								: { resource: 'Forecast' };
+								: resource === 'tide'
+									? { resource: 'Tide' }
+									: { resource: 'Forecast' };
 				const error = statusError(node, response, { ...area, itemIndex });
 				if (stopsRequests(response.statusCode)) {
 					stopped = error;
@@ -391,17 +442,37 @@ export class MetNorwayWeather implements INodeType {
 				continue;
 			}
 
+			// A Tide body that cannot be read is an error in both outputs, never numbers from the wrong
+			// columns (R-TD-05, R-ER-09).
+			if (resource === 'tide' && readTideTable(response.body) === undefined) {
+				const error = unreadableError(node, itemIndex);
+				if (!this.continueOnFail()) {
+					throw error;
+				}
+				returnData.push(errorItem(error, itemIndex));
+				continue;
+			}
+
 			// The source of a Forecast item is built from the answer as it was received (R-OUT-04).
 			// Nowcast items keep the credit alone until their product is given (ROA-13 decision 3).
-			// An Ocean Forecast item gets the same source as the Forecast items (R-OUT-04).
+			// An Ocean Forecast item gets the same source as the Forecast items (R-OUT-04), and so
+			// does a Tide item, with the product tidalwater/1.1.
+			const product =
+				resource === 'forecast'
+					? forecastProduct
+					: resource === 'oceanForecast'
+						? oceanProduct
+						: resource === 'tide'
+							? tideProduct
+							: undefined;
 			const source =
-				resource === 'forecast' || resource === 'oceanForecast'
-					? buildSource({
+				product === undefined
+					? creditSource
+					: buildSource({
 							receivedAt: response.receivedAt,
 							headers: response.headers,
-							product: resource === 'forecast' ? forecastProduct : oceanProduct,
-						})
-					: creditSource;
+							product,
+						});
 
 			if (output === 'simplified') {
 				// A point on land gets MET's answer with no time steps, which is an input error here
