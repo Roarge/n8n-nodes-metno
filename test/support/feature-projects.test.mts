@@ -2,49 +2,66 @@
 // projects that run feature files. It sits in test/support/, which pull requests do not change.
 import { describe, expect, it } from 'vitest';
 
-import { arrivalOrder, stepPlaces, unrunFeatureFiles } from './feature-projects.mts';
+import { projectStepFiles, sharedStepDirectories, unrunFeatureFiles } from './feature-projects.mts';
 
-describe('stepPlaces', () => {
+describe('projectStepFiles', () => {
 	const stepFiles = [
 		'features/steps/contact.steps.mts',
-		'test/acceptance/ROA-30/air-quality.steps.mts',
 		'test/acceptance/ROA-18/sun-moon.steps.mts',
-		'test/acceptance/ROA-100/later.steps.mts',
-		'test/acceptance\\ROA-14\\alerts.steps.mts',
+		'test/acceptance\\ROA-23\\ocean.steps.mts',
+		'test/acceptance/ROA-1/one.steps.mts',
+		'test/acceptance/ROA-14/alerts.steps.mts',
 		'test/acceptance/ROA-20/text-forecast.steps.mts',
 		'test/acceptance/ROA-20/more.steps.mts',
-		'test/acceptance/ABC-20/other.steps.mts',
-		'test/acceptance/misc/helpers.steps.mts',
+		'test/acceptance/ROA-30/air-quality.steps.mts',
 		'test/acceptance/loose.steps.mts',
 	];
-	const places = stepPlaces(stepFiles);
+	const shared = [
+		'features/steps/contact.steps.mts',
+		'test/acceptance/ROA-18/sun-moon.steps.mts',
+		'test/acceptance\\ROA-23\\ocean.steps.mts',
+	];
 
-	it('puts features/steps first, then the directories in the order they reached the default branch', () => {
-		expect(places.slice(0, arrivalOrder.length + 1)).toEqual([
-			'features/steps/',
-			...arrivalOrder.map((key) => `test/acceptance/${key}/`),
+	it('gives the project of a directory outside the set the shared step files and its own, and no others', () => {
+		expect(projectStepFiles(stepFiles, 'test/acceptance/ROA-20/')).toEqual([
+			...shared,
+			'test/acceptance/ROA-20/text-forecast.steps.mts',
+			'test/acceptance/ROA-20/more.steps.mts',
 		]);
-		expect(arrivalOrder.slice(0, 6)).toEqual(['ROA-9', 'ROA-17', 'ROA-6', 'ROA-8', 'ROA-10', 'ROA-7']);
-		expect(arrivalOrder.indexOf('ROA-18')).toBeLessThan(arrivalOrder.indexOf('ROA-23'));
-	});
-
-	it('puts every other issue directory after them, by issue number, whatever its number', () => {
-		expect(places.slice(arrivalOrder.length + 1)).toEqual([
-			'test/acceptance/ROA-14/',
-			'test/acceptance/ABC-20/',
-			'test/acceptance/ROA-20/',
-			'test/acceptance/ROA-30/',
-			'test/acceptance/ROA-100/',
+		expect(projectStepFiles(stepFiles, 'test/acceptance/ROA-1/')).toEqual([
+			...shared,
+			'test/acceptance/ROA-1/one.steps.mts',
 		]);
 	});
 
-	it('leaves out a directory that is not named after an issue, and a step file directly in test/acceptance/', () => {
-		expect(places.some((place) => place.includes('misc') || place === 'test/acceptance/')).toBe(false);
+	it('gives the project of a directory in the set, and the project of features/, the shared step files', () => {
+		expect(projectStepFiles(stepFiles, 'test/acceptance/ROA-23/')).toEqual(shared);
+		expect(projectStepFiles(stepFiles, '')).toEqual(shared);
 	});
 
-	it('lists each directory once', () => {
-		expect(new Set(places).size).toBe(places.length);
-		expect(new Set(arrivalOrder).size).toBe(arrivalOrder.length);
+	it('holds the directories that were on the default branch when the rule came in, each once', () => {
+		expect([...sharedStepDirectories].sort()).toEqual(
+			[
+				'ROA-6',
+				'ROA-7',
+				'ROA-8',
+				'ROA-9',
+				'ROA-10',
+				'ROA-11',
+				'ROA-12',
+				'ROA-13',
+				'ROA-17',
+				'ROA-18',
+				'ROA-19',
+				'ROA-21',
+				'ROA-22',
+				'ROA-23',
+				'ROA-24',
+				'ROA-29',
+				'ROA-31',
+				'ROA-67',
+			].sort(),
+		);
 	});
 });
 

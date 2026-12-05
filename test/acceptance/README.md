@@ -10,7 +10,7 @@ A directory can hold unit tests (`*.test.mts`), Gherkin feature files (`*.featur
 
 A step's function gets the state, then one value for each top-level group of its pattern, then the data table or doc string if the step has one. A group inside another gives no value of its own, and the test run refuses a regular expression with a capturing group inside another.
 
-The test author defines every step that the feature files use in the issue's own directory. In the issue's own test project a definition there wins over every other definition of the same text, whatever the priorities. A step text that a directory uses without defining it runs with the definition of the highest priority among the other step files, and where several share that priority, with the one from `features/steps/`, then from the directories in the order in which they reached the default branch, as far as `test/support/feature-projects.mts` lists them, and after those by issue number. A definition therefore needs no priority. Outside the issue's own project, a priority below 0 makes a definition lose to the same text defined elsewhere with priority 0, and a priority above 0 makes it win over such definitions, also those of directories that came earlier, which can change what the agreed tests of other issues run.
+The test author defines every step that the feature files use in the issue's own directory, as the step definitions of other issues' directories are not loaded for its tests, apart from those of a fixed set of older directories. A definition in the own directory wins over any other definition of the same text.
 
 ## How they are agreed
 
