@@ -21,6 +21,12 @@ const stepFiles = globSync([
 	'test/acceptance/**/*.steps.{mts,ts}',
 ]).map((file) => `./${file}`);
 
+// Loaded before the step files in every project that runs feature files. Its wrapper around Given,
+// When and Then refuses a regular expression with a capturing group inside another and fails a
+// step whose function takes more parameters than the step gives it. See
+// test/support/step-scope.mts.
+const stepScope = './test/support/step-scope.mts';
+
 // The directories under test/acceptance/ that hold feature files. The feature files of each run
 // in a project of their own, where a step defined in that directory wins over the same text
 // defined anywhere else. See test/support/step-scope.mts.
@@ -67,14 +73,14 @@ export default defineConfig({
 				test: {
 					name: 'features',
 					include: ['features/**/*.feature', 'test/acceptance/*.feature'],
-					setupFiles: [networkGuard, ...stepFiles],
+					setupFiles: [networkGuard, stepScope, ...stepFiles],
 				},
 			},
 			...acceptanceDirectories.map((directory) => ({
 				test: {
 					name: `features ${directory}`,
 					include: [`test/acceptance/${directory}/**/*.feature`],
-					setupFiles: [networkGuard, './test/support/step-scope.mts', ...stepFiles],
+					setupFiles: [networkGuard, stepScope, ...stepFiles],
 					provide: { ownStepDirectory: `test/acceptance/${directory}/` },
 				},
 			})),
