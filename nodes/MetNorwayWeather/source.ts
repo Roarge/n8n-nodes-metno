@@ -66,3 +66,14 @@ export function buildSource(options: {
 		...creditSource,
 	};
 }
+
+/**
+ * The `source` of a Sun or Moon item (R-OUT-06). Every such item holds `timeUtc`, which the node
+ * computes, so the item lists it in `derived` and carries the note that goes with it.
+ */
+export const sunMoonSource = {
+	...creditSource,
+	derived: ['timeUtc'],
+	derivedNote:
+		'Values in the derived fields are computed by n8n-nodes-metno and are not the responsibility of MET Norway.',
+};

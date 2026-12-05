@@ -23,7 +23,7 @@ import { nowcastCoverage, simplifyNowcast } from './nowcast';
 import { prepareOffset } from './offset';
 import { simplifyForecast } from './simplify';
 import { simplifySunMoon, type SunMoonOperation } from './sunMoon';
-import { buildSource, creditSource } from './source';
+import { buildSource, creditSource, sunMoonSource } from './source';
 import { createMetRequester } from './transport';
 
 // Statuses that give a body with data (R-OUT-02). Other statuses are reported by ROA-21.
@@ -355,8 +355,7 @@ export class MetNorwayWeather implements INodeType {
 			}
 
 			// The source of a Forecast item is built from the answer as it was received (R-OUT-04).
-			// Sun and Moon and Nowcast items keep the credit alone until their product is given
-			// (ROA-13 decision 3).
+			// Nowcast items keep the credit alone until their product is given (ROA-13 decision 3).
 			const source =
 				resource === 'forecast'
 					? buildSource({
@@ -368,10 +367,12 @@ export class MetNorwayWeather implements INodeType {
 
 			if (output === 'simplified') {
 				// One item per time step or per event, each with the same source as the raw item
-				// (R-FC-02, R-SM-03).
+				// (R-FC-02, R-SM-03). A Sun or Moon item holds the derived timeUtc, so its source
+				// names it (R-OUT-06).
+				const itemSource = resource === 'sunAndMoon' ? sunMoonSource : source;
 				for (const item of simplify(response.body)) {
 					returnData.push({
-						json: { ...item, source: { ...source } },
+						json: { ...item, source: structuredClone(itemSource) },
 						pairedItem: { item: itemIndex },
 					});
 				}
