@@ -5,10 +5,14 @@ import { readFileSync } from 'node:fs';
 import { DataTable, DocString, Given, gherkinStep } from 'quickpickle';
 import { describe, expect, it, vi } from 'vitest';
 
+import { defineHere as defineEarlier } from './step-places/earlier/define.mts';
+import { defineHere as defineLater } from './step-places/later/define.mts';
 import {
+	explainAmbiguity,
 	failWhenRefused,
 	nestedCapturingGroup,
 	ownDirectoryLift,
+	placeShare,
 	priorityLimit,
 	wrapStepDefinition,
 } from './step-wrapper.mts';
@@ -123,18 +127,18 @@ describe('the wrapper of Given, When and Then', () => {
 		expect(() => failWhenRefused()).toThrow('in the step pattern /^caught (left|set to (fylke|kommune))$/');
 	});
 
-	it('refuses a priority that is not between -priorityLimit and priorityLimit, so that the lift always wins', () => {
+	it('refuses a priority that is not a whole number between -priorityLimit and priorityLimit', () => {
 		expect(ownDirectoryLift).toBeGreaterThan(2 * priorityLimit);
 		const { define, definitions } = recorder();
-		for (const priority of [priorityLimit, -priorityLimit, Number.NaN, Number.POSITIVE_INFINITY]) {
+		for (const priority of [priorityLimit, -priorityLimit, 0.5, -1.5, Number.NaN, Number.POSITIVE_INFINITY]) {
 			expect(() => define(`priority ${priority}`, () => {}, priority), String(priority)).toThrow(
-				`the step priority ${priority} is not between -${priorityLimit} and ${priorityLimit}`,
+				`the step priority ${priority} is not a whole number between -${priorityLimit} and ${priorityLimit}`,
 			);
 		}
 		define('priority 2', () => {}, 2);
-		define('priority -2', () => {}, -(priorityLimit - 1));
-		expect(definitions.map((definition) => definition.pattern)).toEqual(['priority 2', 'priority -2']);
-		expect(() => failWhenRefused()).toThrow(`the step priority ${priorityLimit} is not between`);
+		define('priority -999', () => {}, -(priorityLimit - 1));
+		expect(definitions.map((definition) => definition.pattern)).toEqual(['priority 2', 'priority -999']);
+		expect(() => failWhenRefused()).toThrow(`the step priority ${priorityLimit} is not a whole number between`);
 	});
 
 	it('fails every scenario when step files were loaded but no definition came through the wrapper', async () => {
@@ -244,5 +248,78 @@ describe('QuickPickle calls a wrapped step function', () => {
 		await expect(
 			gherkinStep('Context', 'QuickPickle checks blue', scenarioState(), 13, 2, undefined, [['a']]),
 		).resolves.toBeUndefined();
+	});
+});
+
+describe('the order of places', () => {
+	const earlier = 'test/support/step-places/earlier/';
+	const later = 'test/support/step-places/later/';
+	const places = [earlier, later];
+
+	it('gives each place a share below 1 that falls with its position, and 0 to a file in no place', () => {
+		const shares = [
+			placeShare(`${earlier}define.mts`, places),
+			placeShare(`${later}define.mts`, places),
+			placeShare('test/support/other.mts', places),
+		];
+		expect(shares).toEqual([2 / 3, 1 / 3, 0]);
+		expect(placeShare('test/acceptance/ROA-1/a.steps.mts', ['test/acceptance/ROA-10/'])).toBe(0);
+	});
+
+	it('runs the definition from the earlier place when two places define a step with equal priority', async () => {
+		const define = wrapStepDefinition(Given, '', places);
+		const ran: string[] = [];
+		defineLater(define, /^order picks (one|two)$/, () => ran.push('later, same pattern'));
+		defineEarlier(define, /^order picks (one|two)$/, () => ran.push('earlier, same pattern'));
+		defineLater(define, 'order picks three', () => ran.push('later, other pattern'));
+		defineEarlier(define, /^order picks (three)$/, () => ran.push('earlier, other pattern'));
+		await gherkinStep('Context', 'order picks one', scenarioState(), 1, 1);
+		await gherkinStep('Context', 'order picks three', scenarioState(), 2, 2);
+		expect(ran).toEqual(['earlier, same pattern', 'earlier, other pattern']);
+	});
+
+	it('keeps a higher declared priority before the order of places', async () => {
+		const define = wrapStepDefinition(Given, '', places);
+		const ran: string[] = [];
+		defineEarlier(define, 'priority picks', () => ran.push('earlier'));
+		defineLater(define, 'priority picks', () => ran.push('later'), 1);
+		defineEarlier(define, 'priority -1 loses', () => ran.push('earlier'), -1);
+		defineLater(define, 'priority -1 loses', () => ran.push('later'));
+		await gherkinStep('Context', 'priority picks', scenarioState(), 1, 1);
+		await gherkinStep('Context', 'priority -1 loses', scenarioState(), 2, 2);
+		expect(ran).toEqual(['later', 'later']);
+	});
+
+	it('runs the definition from the own directory whatever the priorities', async () => {
+		const define = wrapStepDefinition(Given, later, places);
+		const ran: string[] = [];
+		defineEarlier(define, 'own picks', () => ran.push('earlier'), priorityLimit - 1);
+		defineLater(define, 'own picks', () => ran.push('own'), -(priorityLimit - 1));
+		await gherkinStep('Context', 'own picks', scenarioState(), 1, 1);
+		expect(ran).toEqual(['own']);
+	});
+
+	it('leaves two definitions of one place ambiguous, and the explanation names both', async () => {
+		const define = wrapStepDefinition(Given, '', places);
+		defineLater(define, 'one place defines this', () => {});
+		defineEarlier(define, /^one place defines (this)$/, () => {});
+		defineEarlier(define, /^one place defines (.+)$/, () => {});
+		let message = '';
+		await gherkinStep('Context', 'one place defines this', scenarioState(), 7, 1).catch((error: Error) => {
+			message = error.message;
+		});
+		expect(message).toContain("Ambiguous step: 'one place defines this'");
+		expect(explainAmbiguity(message)).toBe(
+			"one place defines this (#7)\nAmbiguous step: 'one place defines this'\n" +
+				'These definitions match it with the same priority, 0:\n' +
+				` - ${earlier}define.mts:6 /^one place defines (this)$/\n` +
+				` - ${earlier}define.mts:6 /^one place defines (.+)$/\n` +
+				'They are in the same directory, or in no directory of the order in test/support/feature-projects.mts, ' +
+				'so neither the own directory nor that order chooses between them. Keep one definition of the text there.',
+		);
+	});
+
+	it('leaves other messages as they are', () => {
+		expect(explainAmbiguity('a (#1)\nexpected 1 to be 2')).toBe('a (#1)\nexpected 1 to be 2');
 	});
 });

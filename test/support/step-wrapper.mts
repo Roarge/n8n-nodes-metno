@@ -7,11 +7,19 @@
 //   project while one is kept, so a step file that catches the error does not hide it,
 // - fails the step, when it runs, if the step function takes more parameters than the step gives
 //   it, with an error that names the step file and line and both numbers,
-// - refuses a priority, the third argument, that is not between -priorityLimit and priorityLimit,
-//   in the same way as the pattern above,
+// - refuses a priority, the third argument, that is not a whole number between -priorityLimit and
+//   priorityLimit, in the same way as the pattern above,
 // - adds ownDirectoryLift to the priority of a definition written in the own directory of the
 //   test project (see step-scope.mts). As the lift is more than twice priorityLimit, a definition
-//   in the own directory wins over every definition of the same text elsewhere.
+//   in the own directory wins over every definition of the same text elsewhere,
+// - adds placeShare, a number from 0 to below 1 that falls with the position of the definition's
+//   directory in the order of places that test/support/feature-projects.mts sets. As declared
+//   priorities are whole numbers, the share decides only between definitions of equal declared
+//   priority, and the one from the earlier place wins.
+//
+// Two definitions that still match a step with the same priority are in the same directory, or in
+// no directory of the order. QuickPickle then stops the step as ambiguous, and explainAmbiguity,
+// which step-scope.mts runs after every step, names the files and lines of the definitions.
 //
 // It also counts the definitions it is given. failWhenNotWrapped, which step-scope.mts runs before
 // every scenario, fails it when step files were loaded and none of their definitions came through
@@ -36,8 +44,18 @@ type StepFunction = Parameters<Define>[1];
 /** Added to the priority of a definition written in the own directory. */
 export const ownDirectoryLift = 1_000_000;
 
-/** A priority given to a definition lies strictly between -priorityLimit and priorityLimit. */
+/** A priority given to a definition is a whole number strictly between -priorityLimit and priorityLimit. */
 export const priorityLimit = 1000;
+
+/**
+ * The share of the priority that orders the places: from just below 1 for the first place in
+ * <places> down to more than 0 for the last, and 0 for a file in none of them. A place is a path
+ * prefix such as test/acceptance/ROA-18/.
+ */
+export function placeShare(file: string, places: readonly string[]): number {
+	const index = places.findIndex((place) => file.startsWith(place));
+	return index < 0 ? 0 : (places.length - index) / (places.length + 1);
+}
 
 const repositoryRoot = fileURLToPath(new URL('../../', import.meta.url));
 const wrapperFiles = new Set(['test/support/step-scope.mts', 'test/support/step-wrapper.mts']);
@@ -139,9 +157,44 @@ function checkedStepFunction(f: StepFunction, place: string): StepFunction {
 	};
 }
 
-// The refusals so far, kept for failWhenRefused, and the number of definitions the wrapper was given.
+// The refusals so far, kept for failWhenRefused, the number of definitions the wrapper was given,
+// and each definition passed on to QuickPickle, for explainAmbiguity.
 const refusals: string[] = [];
 let wrapped = 0;
+interface Passed {
+	/** The pattern as QuickPickle writes it in its message. */
+	pattern: string;
+	declared: number;
+	priority: number;
+	place: string;
+}
+const passed: Passed[] = [];
+
+/**
+ * The message of a failed step, with QuickPickle's report of an ambiguous step replaced by one that
+ * names the file and line of each definition and says why no rule chose between them. Any other
+ * message is returned as it is.
+ */
+export function explainAmbiguity(message: string): string {
+	const report =
+		/Ambiguous step: '([\s\S]*?)'\nMultiple patterns match with equal priority \(([^)]*)\):\n - ([\s\S]*?)\n\nResolve by adding a higher priority to one of them:\n[\s\S]*$/.exec(
+			message,
+		);
+	if (report === null) return message;
+	const [whole, step = '', priority = '', patterns = ''] = report;
+	const listed = new Set(patterns.split('\n - '));
+	const matching = passed.filter(
+		(definition) => definition.priority === Number(priority) && listed.has(definition.pattern),
+	);
+	if (matching.length === 0) return message;
+	return (
+		`${message.slice(0, message.length - whole.length)}Ambiguous step: '${step}'\n` +
+		`These definitions match it with the same priority, ${matching[0]?.declared}:\n` +
+		matching.map((definition) => ` - ${definition.place} ${definition.pattern}\n`).join('') +
+		'They are in the same directory, or in no directory of the order in test/support/feature-projects.mts, ' +
+		'so neither the own directory nor that order chooses between them. Keep one definition of the text there.'
+	);
+}
 
 /**
  * Throws when <stepFileCount> step files were loaded but no step definition came through the
@@ -167,8 +220,11 @@ export function failWhenRefused(): void {
 	}
 }
 
-/** Given, When or Then of quickpickle, with the checks above and the priority of the own directory. */
-export function wrapStepDefinition(define: Define, ownDirectory: string): Define {
+/**
+ * Given, When or Then of quickpickle, with the checks above, the priority of the own directory and
+ * the share of the place among <places>.
+ */
+export function wrapStepDefinition(define: Define, ownDirectory: string, places: readonly string[] = []): Define {
 	const refuse = (refusal: string): never => {
 		refusals.push(refusal);
 		throw new Error(refusal);
@@ -187,10 +243,14 @@ export function wrapStepDefinition(define: Define, ownDirectory: string): Define
 				);
 			}
 		}
-		if (!(Math.abs(priority) < priorityLimit)) {
-			refuse(`${place}: the step priority ${priority} is not between -${priorityLimit} and ${priorityLimit}.`);
+		if (!Number.isInteger(priority) || !(Math.abs(priority) < priorityLimit)) {
+			refuse(
+				`${place}: the step priority ${priority} is not a whole number between -${priorityLimit} and ${priorityLimit}.`,
+			);
 		}
 		const own = ownDirectory !== '' && file.startsWith(ownDirectory);
-		define(pattern, checkedStepFunction(f, place), own ? priority + ownDirectoryLift : priority);
+		const effective = (own ? ownDirectoryLift : 0) + priority + placeShare(file, places);
+		passed.push({ pattern: String(pattern), declared: priority, priority: effective, place });
+		define(pattern, checkedStepFunction(f, place), effective);
 	};
 }

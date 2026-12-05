@@ -2,6 +2,8 @@ import { globSync } from 'node:fs';
 import { quickpickle } from 'quickpickle';
 import { defineConfig } from 'vitest/config';
 
+import { stepPlaces, unrunFeatureFiles } from './test/support/feature-projects.mts';
+
 // Tests and step definitions use the .mts extension. The n8n lint configuration checks every
 // *.ts file against the rules for shipped node code, which forbid import statements of packages
 // such as vitest or node:https. Test code never ships, so it lives in .mts files that the type check
@@ -16,10 +18,8 @@ const networkGuard = './test/support/network-guard.mts';
 // *.steps.mts or *.steps.ts file under test/acceptance/ is loaded. The pull request check accepts
 // step files only in the directory of the issue under test/acceptance/, where they must match the
 // agreed tests.
-const stepFiles = globSync([
-	'features/steps/**/*.{mts,ts}',
-	'test/acceptance/**/*.steps.{mts,ts}',
-]).map((file) => `./${file}`);
+const stepFileNames = globSync(['features/steps/**/*.{mts,ts}', 'test/acceptance/**/*.steps.{mts,ts}']);
+const stepFiles = stepFileNames.map((file) => `./${file}`);
 
 // Loaded before the step files in every project that runs feature files. Its wrapper around Given,
 // When and Then refuses a regular expression with a capturing group inside another and fails a
@@ -27,13 +27,17 @@ const stepFiles = globSync([
 // test/support/step-scope.mts.
 const stepScope = './test/support/step-scope.mts';
 
-// Feature files are written as *.feature. A file named *.feature.md, or *.feature in another letter
-// case, would match none of the patterns below and never run, so the run stops when one exists.
-const unrunFeatureFiles = globSync(['features/**/*', 'test/acceptance/**/*']).filter(
-	(file) => /\.feature(\.md)?$/i.test(file) && !file.endsWith('.feature'),
-);
-if (unrunFeatureFiles.length > 0) {
-	throw new Error(`Feature files are written as *.feature, and these would not run: ${unrunFeatureFiles.join(', ')}`);
+// Where step files other than those of a project's own directory define a step with equal
+// priority, the one from the earlier place in this order wins. See
+// test/support/feature-projects.mts.
+const places = stepPlaces(stepFileNames);
+
+// Feature files are written as *.feature. A file under features/ or test/acceptance/ named
+// *.feature.md, or *.feature in another letter case, would match none of the patterns below and
+// never run, so the run stops when one exists.
+const unrun = unrunFeatureFiles(globSync(['features/**/*', 'test/acceptance/**/*']));
+if (unrun.length > 0) {
+	throw new Error(`Feature files are written as *.feature, and these would not run: ${unrun.join(', ')}`);
 }
 
 // The directories under test/acceptance/ that hold feature files. The feature files of each run
@@ -83,7 +87,7 @@ export default defineConfig({
 					name: 'features',
 					include: ['features/**/*.feature', 'test/acceptance/*.feature'],
 					setupFiles: [networkGuard, stepScope, ...stepFiles],
-					provide: { stepFileCount: stepFiles.length },
+					provide: { stepFileCount: stepFiles.length, stepPlaces: places },
 				},
 			},
 			...acceptanceDirectories.map((directory) => ({
@@ -91,7 +95,11 @@ export default defineConfig({
 					name: `features ${directory}`,
 					include: [`test/acceptance/${directory}/**/*.feature`],
 					setupFiles: [networkGuard, stepScope, ...stepFiles],
-					provide: { ownStepDirectory: `test/acceptance/${directory}/`, stepFileCount: stepFiles.length },
+					provide: {
+						ownStepDirectory: `test/acceptance/${directory}/`,
+						stepFileCount: stepFiles.length,
+						stepPlaces: places,
+					},
 				},
 			})),
 		],
