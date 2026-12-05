@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Tests two kinds of checks that pr-guard.sh makes: the checks for markers that skip, focus,
-# postpone or invert a test (test-markers.sh) against sample texts, and the checks for the paths
-# a pull request touches (test-paths.sh) against sample paths. Each sample must be refused or
-# accepted as given. Exits with 1 when any sample gets the other answer. ci.yml runs it on every
-# push and pull request.
+# Tests pr-guard.sh. The text checks (test-markers.sh) run against sample texts, the path checks
+# (test-paths.sh) against sample paths, and pr-guard.sh itself against commits of a temporary
+# repository that this script builds and removes. Each sample must be refused or accepted as
+# given. Exits with 1 when any sample gets the other answer. ci.yml runs it on every push and pull
+# request. It needs git and jq.
 #
 # Usage: pr-guard-test.sh
 set -euo pipefail
@@ -23,6 +23,21 @@ expect() {
 		actual=refused
 	else
 		actual=accepted
+	fi
+	total=$((total + 1))
+	if [ "$actual" = "$expected" ]; then
+		echo "ok     $expected: $description"
+	else
+		echo "WRONG  $actual, should be $expected: $description"
+		wrong=$((wrong + 1))
+	fi
+}
+
+# expect_node_code <refused|accepted> <description> <text>
+expect_node_code() {
+	local expected=$1 description=$2 text=$3 actual=accepted
+	if code_has_dynamic_import "$text"; then
+		actual=refused
 	fi
 	total=$((total + 1))
 	if [ "$actual" = "$expected" ]; then
@@ -150,6 +165,30 @@ expect_path refused 'node_modules in the own directory' test/acceptance/ROA-20/n
 expect_path refused 'a .mts file under nodes/' nodes/MetNorwayWeather/helper.mts ROA-20
 expect_path refused 'a .js file under nodes/' nodes/MetNorwayWeather/helper.js ROA-20
 expect_path refused 'a .mjs file under credentials/' credentials/helper.mjs ROA-20
+expect_path refused 'a native addon under nodes/' nodes/MetNorwayWeather/addon.node ROA-20
+expect_path refused 'a WebAssembly module under nodes/' nodes/MetNorwayWeather/module.wasm ROA-20
+expect_path refused 'a file without an extension under credentials/' credentials/helper ROA-20
+
+# Names in another letter case.
+expect_path refused 'Features/steps/' Features/steps/x.mts ROA-20
+expect_path refused 'a step file name in capitals' test/acceptance/X.STEPS.MTS ROA-20
+expect_path refused 'a feature file name in capitals' docs/x.FEATURE ROA-20
+expect_path refused 'Node_Modules/' Node_Modules/quickpickle/index.js ROA-20
+expect_path refused 'credentials/helper.MJS' credentials/helper.MJS ROA-20
+expect_path refused 'nodes/X/helper.Mjs' nodes/X/helper.Mjs ROA-20
+expect_path refused 'credentials/x.MTS' credentials/x.MTS ROA-20
+expect_path refused 'nodes/X/x.TS' nodes/X/x.TS ROA-20
+expect_path refused 'Nodes/X/helper.mjs' Nodes/X/helper.mjs ROA-20
+expect_path refused 'the own acceptance directory in lower case' test/acceptance/roa-20/x.steps.mts ROA-20
+expect_path refused 'Test/acceptance/ for test/acceptance/' Test/acceptance/ROA-20/x.mts ROA-20
+
+# Files npm could install a package from.
+expect_path refused 'npm-shrinkwrap.json at the top' npm-shrinkwrap.json ROA-20
+expect_path refused 'npm-shrinkwrap.json in a folder' vendor/npm-shrinkwrap.json ROA-20
+expect_path refused 'npm-shrinkwrap.json in capitals' NPM-Shrinkwrap.json ROA-20
+expect_path refused 'a .tgz archive' vendor/quickpickle-1.11.2.tgz ROA-20
+expect_path refused 'a .tar.gz archive' vendor/quickpickle.tar.gz ROA-20
+expect_path refused 'a .TAR archive' vendor/quickpickle.TAR ROA-20
 
 # Paths a pull request for an issue may touch. The files of the own directory must still match
 # the agreed tests, which pr-guard.sh checks against the tag.
@@ -165,6 +204,125 @@ expect_path accepted 'a helper module under test/ with no step file name' test/h
 expect_path accepted 'a decision record' docs/decisions/ROA-20.md ROA-20
 expect_path accepted 'a document whose name holds the word steps' docs/next-steps.md ROA-20
 expect_path accepted 'the changelog' CHANGELOG.md ROA-20
+expect_path accepted 'a codex file of the node' nodes/MetNorwayWeather/MetNorwayWeather.node.json ROA-20
+expect_path accepted 'a .png icon of the node' nodes/MetNorwayWeather/metNorwayWeather.png ROA-20
+expect_path accepted 'a name holding .tar inside a word' docs/notes.tarot.md ROA-20
+
+# Dynamic imports in the code under nodes/ and credentials/.
+expect_node_code refused 'a computed name' "const runner = ['quick', 'pickle'].join(''); void import(runner).then((steps) => steps.Then('x', () => undefined, 10_000_000));"
+expect_node_code refused 'a literal name' "const module = await import('n8n-workflow');"
+expect_node_code refused 'a space before the parenthesis' 'void import (runner);'
+expect_node_code refused 'a line break before the parenthesis' $'void import\n(runner);'
+expect_node_code refused 'a block comment before the parenthesis' 'void import /* load */ (runner);'
+expect_node_code refused 'an empty block comment' 'void import/**/(runner);'
+expect_node_code refused 'a block comment holding stars' 'void import /* a * b **/ (runner);'
+expect_node_code refused 'a line comment before the parenthesis' $'void import // load\n(runner);'
+expect_node_code refused 'a no-break space before the parenthesis' $'void import\xc2\xa0(runner);'
+expect_node_code refused 'a method named import' 'loader.import(runner);'
+expect_node_code accepted 'static imports' $'import type { INodeType } from \'n8n-workflow\';\nimport { checkContact } from \'../../credentials/contact\';\nexport * from \'./transport\';'
+expect_node_code accepted 'a side-effect import followed by a call' $'import \'../\';\n(() => undefined)();'
+expect_node_code accepted 'longer names holding import' 'const important = reimport(1) + imports(2);'
+expect_node_code accepted 'import.meta' 'const here = import.meta.url;'
+
+# End to end: pr-guard.sh on commits of a temporary repository, with the tag tests/ZZ-1/v1 on the
+# base. No network is needed, and the repository is removed when the script ends. Settings of the
+# machine are not read, and the commit identity is set in the temporary repository only.
+guard="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/pr-guard.sh"
+sandbox=$(mktemp -d)
+trap 'rm -rf "$sandbox"' EXIT
+repo=$sandbox/repo
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+git init -q "$repo"
+git -C "$repo" config user.name 'Guard test'
+git -C "$repo" config user.email 'guard-test@example.invalid'
+
+# put <path> <content>
+put() {
+	mkdir -p "$(dirname "$repo/$1")"
+	printf '%s\n' "$2" >"$repo/$1"
+}
+
+# commit <message>: commits every change in the work tree and prints the commit id.
+commit() {
+	git -C "$repo" add -A
+	git -C "$repo" commit -q -m "$1"
+	git -C "$repo" rev-parse HEAD
+}
+
+# expect_guard <passed|refused> <description> <head> [<text the output must hold>...]
+expect_guard() {
+	local expected=$1 description=$2 head=$3 output status actual text
+	shift 3
+	output=$(cd "$repo" && bash "$guard" "$base" "$head" issue/ZZ-1-sample 2>&1) && status=0 || status=$?
+	case "$status" in
+		0) actual=passed ;;
+		1) actual=refused ;;
+		*) actual="stopped with exit code $status" ;;
+	esac
+	for text in "$@"; do
+		if ! grep -qF -- "$text" <<<"$output"; then
+			actual="$actual, without \"$text\""
+		fi
+	done
+	total=$((total + 1))
+	if [ "$actual" = "$expected" ]; then
+		echo "ok     $expected: $description"
+	else
+		echo "WRONG  $actual, should be $expected: $description"
+		grep -E '^::error::|^fatal:' <<<"$output" | sed 's/^/         /' || true
+		wrong=$((wrong + 1))
+	fi
+}
+
+put package.json '{ "name": "sample", "n8n": { "nodes": [] }, "scripts": { "test": "vitest run" }, "devDependencies": { "vitest": "5.1.2" } }'
+put credentials/Sample.credentials.ts 'export const sample = 1;'
+put features/steps/contact.steps.mts "import { Given } from 'quickpickle';"
+put test/acceptance/ZZ-1/sample.feature $'Feature: Sample\n  Scenario: One\n    Given a step'
+put test/acceptance/ZZ-1/sample.steps.mts "import { Given } from 'quickpickle';"
+base=$(commit 'Base')
+git -C "$repo" tag tests/ZZ-1/v1
+
+git -C "$repo" checkout -q --detach "$base"
+put credentials/Sample.credentials.ts 'export const sample = 2;'
+put test/sample.test.mts $'import { expect, it } from \'vitest\';\nit(\'works\', () => {\n\texpect(1).toBe(1);\n});'
+put docs/decisions/ZZ-1.md 'A decision.'
+put package.json '{ "name": "sample", "n8n": { "nodes": ["dist/x.js"] }, "scripts": { "test": "vitest run" }, "devDependencies": { "vitest": "5.1.2" } }'
+expect_guard passed 'a change to the credentials, a unit test, a decision record and the n8n section' "$(commit 'Clean')"
+
+git -C "$repo" checkout -q --detach "$base"
+put features/steps/extra.steps.mts "import { Given } from 'quickpickle';"
+expect_guard refused 'a step file added under features/steps/' "$(commit 'Step file')" '::error::features/steps/extra.steps.mts:'
+
+git -C "$repo" checkout -q --detach "$base"
+put test/acceptance/ZZ-1/sample.steps.mts "import { Given, When } from 'quickpickle';"
+expect_guard refused 'a changed file in the agreed directory' "$(commit 'Agreed file')" '::error::test/acceptance/ZZ-1: differs'
+
+git -C "$repo" checkout -q --detach "$base"
+put credentials/Sample.credentials.ts "void import(['quick', 'pickle'].join(''));"
+expect_guard refused 'a dynamic import under credentials/' "$(commit 'Dynamic import')" '::error::credentials/Sample.credentials.ts:'
+
+git -C "$repo" checkout -q --detach "$base"
+ln -s ../credentials/Sample.credentials.ts "$repo/test/link.mts"
+expect_guard refused 'a symbolic link' "$(commit 'Symbolic link')" '::error::test/link.mts:'
+
+git -C "$repo" checkout -q --detach "$base"
+git -C "$repo" update-index --add --cacheinfo "160000,$(printf '1%.0s' {1..40}),test/vendor"
+git -C "$repo" commit -q -m 'Gitlink'
+expect_guard refused 'a gitlink to a commit that does not exist' "$(git -C "$repo" rev-parse HEAD)" '::error::test/vendor:'
+
+git -C "$repo" checkout -q --detach "$base"
+put 'test/acceptance/ZZ-[0-9]/x.mts' 'export const x = 1;'
+expect_guard refused 'an acceptance directory whose name is a pattern' "$(commit 'Pattern')" '::error::test/acceptance/ZZ-[0-9]: is not named'
+
+git -C "$repo" checkout -q --detach "$base"
+put Vitest.config.ts 'export default {};'
+put test/Support/helper.mts 'export const helper = 1;'
+put Package-Lock.json '{}'
+expect_guard refused 'protected names in another letter case' "$(commit 'Letter case')" '::error::Vitest.config.ts:' '::error::test/Support/helper.mts:' '::error::Package-Lock.json:'
+
+git -C "$repo" checkout -q --detach "$base"
+put package.json '{ "name": "sample", "n8n": { "nodes": [] }, "scripts": { "test": "vitest run" }, "devDependencies": { "vitest": "5.1.2" }, "overrides": { "quickpickle": "file:vendor/quickpickle.tgz" } }'
+expect_guard refused 'an overrides section in package.json' "$(commit 'Overrides')" '::error::package.json:'
 
 echo "$((total - wrong)) of $total samples got the expected answer."
 if [ "$wrong" -gt 0 ]; then

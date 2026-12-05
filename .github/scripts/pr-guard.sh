@@ -8,9 +8,12 @@
 # builds, installs or runs anything from the pull request. Both commits and the tags
 # tests/<issue-key>/v<n> must already be present in the local repository. It needs jq.
 #
-# An issue key is capital letters and digits, a hyphen and a number, such as ROA-12.
+# An issue key is capital letters and digits, a hyphen and a number, such as ROA-12. Paths are
+# compared with the names below in lower case.
 #
 # It fails when the pull request:
+#   - adds or changes a symbolic link or a gitlink (a submodule entry), anywhere. This is
+#     checked before any content is read.
 #   - changes anything under .github/, test/support/ or test/fixtures/
 #   - changes scripts/check.sh, AGENTS.md, test/acceptance/README.md, vitest.config.mts,
 #     tsconfig.json, tsconfig.typecheck.json, package-lock.json, docs/specification.md or
@@ -25,20 +28,26 @@
 #   - adds or changes, in any folder, a file that coding agents or editors read as instructions
 #     or settings: AGENTS.md, CLAUDE.md, GEMINI.md, .cursorrules, .mcp.json and the like, or
 #     anything under .claude/, .cursor/, .codex/, .vscode/ or .devcontainer/
-#   - changes the scripts, dependencies, devDependencies or peerDependencies of package.json
+#   - changes the scripts, dependencies, devDependencies, peerDependencies,
+#     optionalDependencies, overrides, bundledDependencies, bundleDependencies or workspaces
+#     of package.json
 #   - comes from a branch under issue/ whose name does not start with an issue key and a slug
 #   - leaves test/acceptance/<issue-key>/ different from the newest tag tests/<issue-key>/v<n>,
 #     for the issue key in the branch name issue/<issue-key>-<slug> and for every other
-#     acceptance directory the pull request touches
+#     acceptance directory the pull request touches. A directory whose name is not an issue key
+#     fails, and directory names are compared with tag names as fixed text.
 #   - changes an acceptance directory for which no tests/<issue-key>/v<n> tag exists
 #   - deletes or renames a test file
-#   - marks a test as skipped, focused, pending or expected to fail. test-markers.sh in this
-#     folder holds the text checks.
+#   - marks a test as skipped, focused, pending or expected to fail
+#   - adds or changes a .ts file under nodes/ or credentials/ that holds a dynamic import(.
+#     test-markers.sh in this folder holds the text checks.
 #   - adds, changes or deletes anything under features/, a feature or step file (*.feature,
 #     *.feature.md, *.steps.*) outside test/acceptance/<issue-key>/ for the issue key in the
-#     branch name, a path through a folder named node_modules, or a script file other than .ts
-#     under nodes/ or credentials/. test-paths.sh in this folder holds these path checks.
-# pr-guard-test.sh tests the text checks and the path checks.
+#     branch name, a path through a folder named node_modules, an npm-shrinkwrap.json, a .tgz or
+#     .tar archive, or a file under nodes/ or credentials/ other than .ts, .json, .svg and .png.
+#     test-paths.sh in this folder holds these path checks.
+# pr-guard-test.sh tests the text checks and the path checks, and runs this script on commits of
+# a temporary repository.
 set -euo pipefail
 
 # shellcheck source=test-markers.sh
@@ -75,7 +84,7 @@ fi
 
 # Test files: everything under features/ and everything under test/ except recorded responses.
 is_test_file() {
-	case "$1" in
+	case "${1,,}" in
 		test/fixtures/*) return 1 ;;
 		test/* | features/*) return 0 ;;
 		*) return 1 ;;
@@ -90,7 +99,8 @@ tree_id() {
 # The package.json sections that decide what the checks run and what gets installed.
 package_sections() {
 	git show "$1:package.json" 2>/dev/null |
-		jq -S '{scripts, dependencies, devDependencies, peerDependencies}' 2>/dev/null ||
+		jq -S '{scripts, dependencies, devDependencies, peerDependencies, optionalDependencies,
+			overrides, bundledDependencies, bundleDependencies, workspaces}' 2>/dev/null ||
 		echo "package.json missing or not valid JSON"
 }
 
@@ -98,12 +108,30 @@ touched_keys=()
 package_json_changed=false
 
 # --no-renames reports a rename as a deletion plus an addition, so renaming a test file counts
-# as deleting it.
-while IFS= read -r -d '' status && IFS= read -r -d '' path; do
-	case "$path" in
+# as deleting it. Each entry is ":<old mode> <new mode> <old id> <new id> <status>" and a path.
+while IFS= read -r -d '' entry && IFS= read -r -d '' path; do
+	read -r _ new_mode _ _ status <<<"${entry#:}"
+	lower=${path,,}
+
+	# A symbolic link can point at a file outside the pull request, and a gitlink names a commit
+	# that may not exist here. Nothing more is read for such an entry.
+	if [ "$status" != "D" ]; then
+		case "$new_mode" in
+			120000)
+				fail "$path: a symbolic link is not accepted in pull requests. Add the file itself."
+				continue
+				;;
+			160000)
+				fail "$path: a gitlink (a submodule entry) is not accepted in pull requests."
+				continue
+				;;
+		esac
+	fi
+
+	case "$lower" in
 		.github/* | test/support/* | test/fixtures/*)
 			fail "$path: changes under .github/, test/support/ and test/fixtures/ are not accepted in pull requests." ;;
-		scripts/check.sh | AGENTS.md | test/acceptance/README.md | vitest.config.mts | \
+		scripts/check.sh | agents.md | test/acceptance/readme.md | vitest.config.mts | \
 			tsconfig.json | tsconfig.typecheck.json | package-lock.json | \
 			docs/specification.md | docs/requirements.md)
 			fail "$path: this file is protected and is not changed in pull requests." ;;
@@ -111,13 +139,19 @@ while IFS= read -r -d '' status && IFS= read -r -d '' path; do
 			fail "$path: settings for Node.js and the package manager are not changed in pull requests." ;;
 		.gitmodules | .husky/*)
 			fail "$path: submodules and git hooks are not accepted in pull requests." ;;
-		package.json) package_json_changed=true ;;
+		package.json)
+			if [ "$path" = package.json ]; then
+				package_json_changed=true
+			else
+				fail "$path: a file whose name differs from package.json only in letter case is not accepted in pull requests."
+			fi
+			;;
 	esac
 
 	# A tool may read its configuration from the folder of the file it works on, so these names
 	# are rejected in every folder. The one exception is eslint.config.mjs at the top.
 	if [ "$path" != "eslint.config.mjs" ]; then
-		case "${path##*/}" in
+		case "${lower##*/}" in
 			vitest.config.* | vite.config.* | vitest.workspace.* | vitest.projects.*)
 				fail "$path: the test configuration is vitest.config.mts. A file of this name could be loaded in its place." ;;
 			eslint.config.* | .eslintrc | .eslintrc.* | .eslintignore)
@@ -126,17 +160,17 @@ while IFS= read -r -d '' status && IFS= read -r -d '' path; do
 	fi
 
 	# Files that coding agents and editors read as instructions or settings, in every folder.
-	case "$path" in
+	case "$lower" in
 		.claude/* | */.claude/* | .cursor/* | */.cursor/* | .codex/* | */.codex/* | .vscode/* | */.vscode/* | .devcontainer/* | */.devcontainer/*)
 			fail "$path: settings for coding agents and editors are not accepted in pull requests." ;;
 	esac
-	case "${path##*/}" in
-		AGENTS.md | AGENTS.override.md | CLAUDE.md | CLAUDE.local.md | GEMINI.md | .cursorrules | .mcp.json | .clinerules | .windsurfrules | copilot-instructions.md)
+	case "${lower##*/}" in
+		agents.md | agents.override.md | claude.md | claude.local.md | gemini.md | .cursorrules | .mcp.json | .clinerules | .windsurfrules | copilot-instructions.md)
 			fail "$path: instructions and settings for coding agents are not changed in pull requests." ;;
 	esac
 
 	# The compiler settings and the package manifest live at the top and nowhere else.
-	case "$path" in
+	case "$lower" in
 		*/tsconfig.json | */tsconfig.*.json | */package.json)
 			fail "$path: a tsconfig or package.json below the top folder is not accepted in pull requests." ;;
 	esac
@@ -156,7 +190,7 @@ while IFS= read -r -d '' status && IFS= read -r -d '' path; do
 
 	if [ "$status" != "D" ] && is_test_file "$path"; then
 		content=$(git show "$head_sha:$path")
-		case "$path" in
+		case "$lower" in
 			*.feature)
 				if feature_has_marker "$content"; then
 					fail "$path: a scenario is tagged to be skipped, focused, pending or expected to fail."
@@ -169,11 +203,21 @@ while IFS= read -r -d '' status && IFS= read -r -d '' path; do
 				;;
 		esac
 	fi
-done < <(git diff --no-renames --name-status -z "$merge_base" "$head_sha")
+
+	if [ "$status" != "D" ]; then
+		case "$lower" in
+			nodes/*.ts | credentials/*.ts)
+				if code_has_dynamic_import "$(git show "$head_sha:$path")"; then
+					fail "$path: a dynamic import( is not accepted in the code under nodes/ and credentials/. Import the module with a static import statement at the top of the file."
+				fi
+				;;
+		esac
+	fi
+done < <(git diff --no-renames --raw -z "$merge_base" "$head_sha")
 
 if [ "$package_json_changed" = true ] &&
 	[ "$(package_sections "$merge_base")" != "$(package_sections "$head_sha")" ]; then
-	fail "package.json: the scripts, dependencies, devDependencies or peerDependencies sections are protected and are not changed in pull requests."
+	fail "package.json: the scripts, dependencies, devDependencies, peerDependencies, optionalDependencies, overrides, bundledDependencies, bundleDependencies and workspaces sections are protected and are not changed in pull requests."
 fi
 
 # Keys to compare with their agreed tag: the key from the branch name, plus every acceptance
@@ -194,9 +238,22 @@ for key in "${keys[@]+"${keys[@]}"}"; do
 	seen[$key]=1
 	dir="test/acceptance/$key"
 
-	# Exact match on tests/<key>/v<n>, so ROA-1 never picks up a tag of ROA-12.
-	newest_tag=$(git tag --list "tests/$key/v*" --sort=-version:refname |
-		grep -xE "tests/${key//./\\.}/v[0-9]+" | head -n 1 || true)
+	# A directory name comes from the pull request, so it is used only when it is an issue key,
+	# and then only as fixed text.
+	if [[ ! "$key" =~ ^[A-Z][A-Z0-9]*-[0-9]+$ ]]; then
+		fail "$dir: is not named after an issue key such as ROA-12. Acceptance tests live in test/acceptance/<issue-key>/."
+		continue
+	fi
+
+	# The newest tag named exactly tests/<key>/v<n>, so ROA-1 never picks up a tag of ROA-12.
+	newest_tag=''
+	while IFS= read -r tag; do
+		number=${tag#"tests/$key/v"}
+		if [ "$number" != "$tag" ] && [[ "$number" =~ ^[0-9]+$ ]]; then
+			newest_tag=$tag
+			break
+		fi
+	done < <(git tag --list --sort=-version:refname 'tests/*')
 	head_tree=$(tree_id "$head_sha" "$dir")
 
 	if [ -z "$newest_tag" ]; then

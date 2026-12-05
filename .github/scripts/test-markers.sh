@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
-# Text checks for markers that skip, focus, postpone or invert a test. pr-guard.sh sources this
-# file for every test file a pull request adds or changes, and pr-guard-test.sh runs the checks
-# against sample texts.
+# Text checks. pr-guard.sh sources this file and runs the checks on the files a pull request adds
+# or changes, as they are at the head of the pull request, and pr-guard-test.sh runs them against
+# sample texts.
 #
-#   feature_has_marker <text>   for the text of a .feature file
-#   code_has_marker <text>      for the text of a .ts, .mts, .js, .mjs, .cts or .cjs file
+#   feature_has_marker <text>        for the text of a .feature file
+#   code_has_marker <text>           for the text of a .ts, .mts, .js, .mjs, .cts or .cjs test file
+#   code_has_dynamic_import <text>   for the text of a .ts file under nodes/ or credentials/
 #
-# Each returns 0 when the text holds a marker and 1 when it does not.
+# Each returns 0 when the text holds what it looks for and 1 when it does not.
 
 # A scenario tag that skips, focuses or postpones a scenario, expects it to fail, or lets it carry
 # on after a failed step.
@@ -76,4 +77,22 @@ code_has_marker() {
 		return 0
 	fi
 	grep -qE '(^|[^A-Za-z0-9_$.])(xit|xtest|xdescribe|fit|fdescribe)[[:space:]]*\(' <<<"$text"
+}
+
+# A dynamic import: the word import followed by an opening parenthesis, with any spaces, line
+# breaks and comments between them. A name built at run time escapes the lint rule that refuses
+# imports of packages such as vitest and quickpickle, so the code under nodes/ and credentials/
+# imports with static import statements only. Lint already refuses a call of eval or Function by
+# name, require(), an import of node:module (which holds createRequire) and the globals process and
+# globalThis (which lead to getBuiltinModule), so this check leaves those to lint. Neither lint nor
+# this check sees eval or the Function constructor reached in another way, such as (0, eval) or
+# through the constructor property of a function. A method named import is refused as well.
+code_has_dynamic_import() {
+	local eol=$'\001' text gap
+	# Line breaks become a byte that is not a space, so that a line comment can be told apart.
+	text=$(tr '\n' '\001' <<<"$1")
+	# Anything other than a printable character (spaces, line breaks and every byte of a non-ASCII
+	# character such as a no-break space), a block comment or a line comment.
+	gap="([^!-~]|/\\*([^*]|\\*+[^*/])*\\*+/|//[^${eol}]*${eol})*"
+	LC_ALL=C grep -qE "(^|[^A-Za-z0-9_\$])import${gap}\\(" <<<"$text"
 }

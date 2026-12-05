@@ -32,5 +32,5 @@ jobs:
 
       # The guard (guard.yml) runs its script from the base branch. This step tests the script as
       # this commit has it, so that a change to the guard is tested before it is merged.
-      - name: Test the guard's checks for test markers and paths
+      - name: Test the pull request guard
         run: bash .github/scripts/pr-guard-test.sh
