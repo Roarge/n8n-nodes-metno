@@ -301,7 +301,7 @@ describe('definitions in and outside the own directory', () => {
 			'no file defines this step (#9)\nUndefined. No step definition that the tests of ' +
 				`${own} load matches this step. They load the step files of features/steps/, of the directories ` +
 				`listed in test/support/feature-projects.mts and of ${own}, and of no other directory. ` +
-				`Define the step in ${own}, for example:\nGiven('no file defines this step',`,
+				`The test author defines the step in ${own}, for example:\nGiven('no file defines this step',`,
 		);
 		expect(explainStepError(message, '')).toContain(
 			'Undefined. No step definition that the scenarios of this project load matches this step. They load ' +

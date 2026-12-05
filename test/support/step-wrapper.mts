@@ -173,7 +173,7 @@ export function explainStepError(message: string, ownDirectory: string): string 
 	const undefinedStep = 'Undefined. Implement with the following snippet:\n';
 	if (message.includes(undefinedStep)) {
 		const project = ownDirectory === '' ? 'the scenarios of this project' : `the tests of ${ownDirectory}`;
-		const advice = ownDirectory === '' ? 'A definition to start from:' : `Define the step in ${ownDirectory}, for example:`;
+		const advice = ownDirectory === '' ? 'A definition to start from:' : `The test author defines the step in ${ownDirectory}, for example:`;
 		return message.replace(
 			undefinedStep,
 			`Undefined. No step definition that ${project} load matches this step. They load the step files of ` +

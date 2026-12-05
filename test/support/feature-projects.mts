@@ -16,6 +16,8 @@
 // the highest declared priority wins, and two that share it stop the step as ambiguous. On the
 // default branch when the set was made, every step that several definitions match was set apart
 // in one of these two ways, so the shared directories need no further rule among themselves.
+// A later version of the tests of a shared directory is still loaded in every project, so a new
+// definition there with a higher priority would take a step over in the other projects.
 
 /** The issue directories whose step files every project loads. Not extended. */
 export const sharedStepDirectories: ReadonlySet<string> = new Set([
