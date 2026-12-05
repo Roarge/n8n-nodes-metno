@@ -26,8 +26,8 @@ export default defineConfig({
 		// A focused test (.only) fails the run instead of hiding the rest of the suite.
 		allowOnly: false,
 		passWithNoTests: false,
-		// The second reporter fails the run when any test ends as skipped, todo or pending, or
-		// when a test file collects no tests.
+		// The second reporter fails the run when any test ends as skipped, todo or pending, is
+		// marked as expected to fail, or when a test file collects no tests.
 		reporters: ['default', './test/support/no-skip-reporter.mts'],
 		projects: [
 			{
