@@ -1,7 +1,8 @@
-// The MET Norway Weather node. Its first resource is Forecast with the operation Get, which asks
+// The MET Norway Weather node. Its resource Forecast has the operation Get, which asks
 // Locationforecast for a point and gives MET's answer unchanged (R-FC-01, R-REQ-03, R-OUT-02,
-// R-UI-01). The request is sent through createMetRequester, after the Contact and the
-// coordinates have been checked.
+// R-UI-01). Its resource Sun and Moon has the operations Get Sun Events and Get Moon Events, which
+// ask Sunrise for a point, an optional Date and an optional Offset (R-SM-01, R-SM-02). The request
+// is sent through createMetRequester, after the Contact and the inputs have been checked.
 
 import { NodeConnectionTypes, NodeOperationError } from 'n8n-workflow';
 import type {
@@ -15,8 +16,11 @@ import type {
 } from 'n8n-workflow';
 import { prepareAltitude } from './altitude';
 import { prepareCoordinates } from './coordinates';
+import { prepareDate } from './date';
 import { credentialType, getContact } from './credential';
+import { prepareOffset } from './offset';
 import { simplifyForecast } from './simplify';
+import { simplifySunMoon, type SunMoonOperation } from './sunMoon';
 import { createMetRequester } from './transport';
 
 // Statuses that give a body with data (R-OUT-02). Other statuses are reported by ROA-21.
@@ -60,6 +64,10 @@ export class MetNorwayWeather implements INodeType {
 						name: 'Forecast',
 						value: 'forecast',
 					},
+					{
+						name: 'Sun and Moon',
+						value: 'sunAndMoon',
+					},
 				],
 				default: 'forecast',
 			},
@@ -82,6 +90,32 @@ export class MetNorwayWeather implements INodeType {
 					},
 				],
 				default: 'get',
+			},
+			{
+				displayName: 'Operation',
+				name: 'operation',
+				type: 'options',
+				noDataExpression: true,
+				displayOptions: {
+					show: {
+						resource: ['sunAndMoon'],
+					},
+				},
+				options: [
+					{
+						name: 'Get Sun Events',
+						value: 'sun',
+						action: 'Get sun events for a location and date',
+						description: 'Get the sunrise, sunset and solar noon and midnight',
+					},
+					{
+						name: 'Get Moon Events',
+						value: 'moon',
+						action: 'Get moon events for a location and date',
+						description: 'Get the moonrise, moonset and high and low moon',
+					},
+				],
+				default: 'sun',
 			},
 			{
 				displayName: 'Detail',
@@ -114,8 +148,8 @@ export class MetNorwayWeather implements INodeType {
 				type: 'options',
 				displayOptions: {
 					show: {
-						resource: ['forecast'],
-						operation: ['get'],
+						resource: ['forecast', 'sunAndMoon'],
+						operation: ['get', 'sun', 'moon'],
 					},
 				},
 				options: [
@@ -123,7 +157,7 @@ export class MetNorwayWeather implements INodeType {
 						name: 'Simplified',
 						value: 'simplified',
 						description:
-							'One item per time step, with each value named by its path and its unit in units',
+							'Forecast: one item per time step, with each value named by its path and its unit in units. Sun and Moon: four items, one per event.',
 					},
 					{
 						name: 'Raw',
@@ -141,8 +175,8 @@ export class MetNorwayWeather implements INodeType {
 				required: true,
 				displayOptions: {
 					show: {
-						resource: ['forecast'],
-						operation: ['get'],
+						resource: ['forecast', 'sunAndMoon'],
+						operation: ['get', 'sun', 'moon'],
 					},
 				},
 				default: '',
@@ -156,8 +190,8 @@ export class MetNorwayWeather implements INodeType {
 				required: true,
 				displayOptions: {
 					show: {
-						resource: ['forecast'],
-						operation: ['get'],
+						resource: ['forecast', 'sunAndMoon'],
+						operation: ['get', 'sun', 'moon'],
 					},
 				},
 				default: '',
@@ -179,6 +213,30 @@ export class MetNorwayWeather implements INodeType {
 				description:
 					'Altitude in metres, rounded to whole metres. Leave empty to send no altitude.',
 			},
+			{
+				displayName: 'Date',
+				name: 'date',
+				type: 'string',
+				displayOptions: {
+					show: {
+						resource: ['sunAndMoon'],
+						operation: ['sun', 'moon'],
+					},
+				},
+				default: '',
+			},
+			{
+				displayName: 'Offset',
+				name: 'offset',
+				type: 'string',
+				displayOptions: {
+					show: {
+						resource: ['sunAndMoon'],
+						operation: ['sun', 'moon'],
+					},
+				},
+				default: '',
+			},
 		],
 	};
 
@@ -190,20 +248,40 @@ export class MetNorwayWeather implements INodeType {
 		for (let itemIndex = 0; itemIndex < items.length; itemIndex++) {
 			// The Contact is checked before every request (R-ID-07).
 			const contact = await getContact(this);
-			const detail = String(this.getNodeParameter('detail', itemIndex, 'compact'));
+			const resource = String(this.getNodeParameter('resource', itemIndex, 'forecast'));
 			const output = String(this.getNodeParameter('output', itemIndex, 'raw'));
 			const coordinates = prepareCoordinates(
 				node,
 				this.getNodeParameter('latitude', itemIndex) as string,
 				this.getNodeParameter('longitude', itemIndex) as string,
 			);
-			const altitude = prepareAltitude(node, this.getNodeParameter('altitude', itemIndex, '') as string);
 
-			let query = `lat=${coordinates.latitude}&lon=${coordinates.longitude}`;
-			if (altitude !== undefined) {
-				query += `&altitude=${altitude}`;
+			let path: string;
+			let simplify: (body: unknown) => IDataObject[];
+			if (resource === 'sunAndMoon') {
+				// Date and Offset are checked before any request (R-SM-01, R-SM-02).
+				const operation = String(this.getNodeParameter('operation', itemIndex, 'sun')) as SunMoonOperation;
+				const date = prepareDate(node, String(this.getNodeParameter('date', itemIndex, '')));
+				const offset = String(this.getNodeParameter('offset', itemIndex, ''));
+				let query = `lat=${coordinates.latitude}&lon=${coordinates.longitude}`;
+				if (date !== undefined) {
+					query += `&date=${date}`;
+				}
+				if (offset !== '') {
+					query += `&offset=${prepareOffset(node, offset)}`;
+				}
+				path = `/sunrise/3.0/${operation}?${query}`;
+				simplify = (body) => simplifySunMoon(body, operation);
+			} else {
+				const detail = String(this.getNodeParameter('detail', itemIndex, 'compact'));
+				const altitude = prepareAltitude(node, this.getNodeParameter('altitude', itemIndex, '') as string);
+				let query = `lat=${coordinates.latitude}&lon=${coordinates.longitude}`;
+				if (altitude !== undefined) {
+					query += `&altitude=${altitude}`;
+				}
+				path = `/locationforecast/2.0/${detail}?${query}`;
+				simplify = (body) => simplifyForecast(body);
 			}
-			const path = `/locationforecast/2.0/${detail}?${query}`;
 
 			const send = (options: IHttpRequestOptions): Promise<IN8nHttpFullResponse> =>
 				this.helpers.httpRequestWithAuthentication.call(
@@ -222,8 +300,9 @@ export class MetNorwayWeather implements INodeType {
 			}
 
 			if (output === 'simplified') {
-				// One item per time step, each with the same source as the raw item (R-FC-02).
-				for (const item of simplifyForecast(response.body)) {
+				// One item per time step or per event, each with the same source as the raw item
+				// (R-FC-02, R-SM-03).
+				for (const item of simplify(response.body)) {
 					returnData.push({
 						json: { ...item, source },
 						pairedItem: { item: itemIndex },
