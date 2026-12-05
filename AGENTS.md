@@ -58,20 +58,31 @@ An automatic check rejects a pull request that changes any of these protected pa
 - `.npmrc`, `.nvmrc`, `.node-version`, `.tool-versions`, `.yarnrc` files, `.pnpmfile.cjs` and `pnpm-workspace.yaml`
 - a `tsconfig.json`, `tsconfig.*.json` or `package.json` below the top folder
 - `.gitmodules` and anything under `.husky/`
+- anything under `features/`, and any `*.feature`, `*.feature.md` or `*.steps.*` file outside `test/acceptance/<issue-key>/` for the issue of the branch
+- under `nodes/` and `credentials/`, any file other than `.ts`, `.json`, `.svg` and `.png`
+- any path through a folder named `node_modules`, an `npm-shrinkwrap.json` in any folder, and `.tgz` and `.tar` archives
 - in any folder, a file or folder that coding agents or editors read as instructions or settings, such as a second `AGENTS.md`, an `.mcp.json`, or anything under `.vscode/` or `.devcontainer/` (`.github/scripts/pr-guard.sh` has the full list of names)
-- `package-lock.json`, and the `scripts`, `dependencies`, `devDependencies` and `peerDependencies` sections of `package.json` (other fields, such as `n8n`, may change)
+- `package-lock.json`, and the `scripts`, `dependencies`, `devDependencies`, `peerDependencies`, `optionalDependencies`, `overrides`, `bundledDependencies`, `bundleDependencies`, `workspaces`, `name`, `exports`, `imports`, `main`, `module`, `type` and `browser` fields of `package.json` (other fields, such as `version`, `files` and `n8n`, may change)
+- a symbolic link or a gitlink (submodule entry), in any folder
 
-It also rejects a pull request that edits acceptance tests, deletes or renames a test file, marks a test as skipped or focused, or comes from a branch under `issue/` without an issue key. If you need a protected file changed, say so in your hand-over summary.
+The check compares these names in any letter case. It also rejects a pull request that edits acceptance tests, deletes or renames a test file, marks a test as skipped, focused, todo or expected to fail, or makes it conditional with `.skipIf` or `.runIf`, or comes from a branch under `issue/` without an issue key. If you need a protected file changed, say so in your hand-over summary.
 
 ## Where tests go
 
 - Unit tests: `test/**/*.test.mts`.
-- Behaviour a user of the node would recognise: Gherkin scenarios in `features/*.feature`, with step definitions in `features/steps/*.mts`. A step without a definition fails the run. A skip tag on a scenario fails the run like any other skipped test.
+- Feature files (`*.feature`) and step files (`*.steps.*`) for an issue live only in its own directory, `test/acceptance/<issue-key>/`, where they are the agreed tests. A pull request adds, changes or deletes none anywhere else, and nothing under `features/`, which holds older scenarios. Where a step file in another directory defines the same step text, the feature files of `test/acceptance/<issue-key>/` use the definition of their own directory. The run refuses a step definition whose priority is not between -1000 and 1000. A step without a definition fails the run. A skip tag on a scenario fails the run like any other skipped test. A file named `*.feature.md`, or `*.feature` in another letter case, would not run, so the test run stops when one exists.
 - Recorded API responses: `test/fixtures/`, which pull requests do not change.
 
-A skipped, todo or conditional test, or a test file with no tests, fails the run.
+The run fails when a test ends as skipped or todo, when a test is marked as expected to fail, or when a test file collects no tests. A focused test fails the run as well. So does a step whose regular expression has a capturing group inside another, or whose function takes more parameters than the step gives it: the state, one value for each top-level group or parameter of the pattern, and the data table or doc string if the step has one. The pull request check refuses `.skip`, `.todo`, `.fails`, `.skipIf` and `.runIf` on any object, whether called or only read and whether written with a dot or as `['skip']`, `.only` on a test function, and scenario tags that skip, focus or postpone a scenario or expect it to fail.
 
-Test files use the `.mts` extension because the n8n linter checks every `.ts` file as shipped node code and rejects test imports such as `vitest`. In tests, import TypeScript files with their extension, for example `'../nodes/<Name>/<Name>.node.ts'`.
+The run also reads every code file under `nodes/` and `credentials/` with the TypeScript compiler (`test/support/node-imports.test.mts`) and fails, naming the file, the line and the module name, when an import, an export with a module name, an `import('x')` type or an `import x = require('x')` names anything other than the modules below. The pull request check runs the same check, as the base branch has it, on the code under `nodes/` and `credentials/` of the pull request. Accepted are:
+
+- a relative path that leads to a file in `nodes/` or `credentials/`, or to `package.json` at the top
+- a package listed under `dependencies` or `peerDependencies` in `package.json` (at present only `n8n-workflow`), or a path inside it with no `.` or `..` part
+
+Module names are written with letters, digits and `@ . _ / -`. A dynamic `import(` fails the run whatever it names, and so does `import.meta` in any form, as the package is built as CommonJS. The run also fails where the code uses the module system's own `require` or `module`, reads a property named `require` from an object (`x.require`, `x['require']` or `const { require } = x`), or uses a name starting with `__vite` or `__vitest` as a value. Development dependencies and built-in modules such as `node:https` are not accepted. Code that the node and the credentials share belongs under `nodes/` or `credentials/`.
+
+Test files use the `.mts` extension because the n8n linter checks every `.ts` file as shipped node code and rejects import statements of test packages such as `vitest` there. In tests, import TypeScript files with their extension, for example `'../nodes/<Name>/<Name>.node.ts'`.
 
 ## What done means
 
