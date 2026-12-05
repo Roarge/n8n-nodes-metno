@@ -15,5 +15,5 @@ The test author opens a pull request with the tests. When the tests are agreed, 
 ## Rules for the implementer
 
 - Do not edit, add, rename or delete anything under `test/acceptance/<issue-key>/`. The files must stay exactly as the newest `tests/<issue-key>/v<n>` tag holds them. The pull request check fails otherwise.
-- Make the tests pass by changing the code under `nodes/` and `credentials/`, and by adding your own tests elsewhere under `test/` or `features/`.
+- Make the tests pass by changing the code under `nodes/` and `credentials/`, and by adding your own unit tests (`*.test.mts`) elsewhere under `test/`. A pull request adds or changes no feature file (`*.feature`) or step file (`*.steps.*`) outside `test/acceptance/<issue-key>/`, and nothing under `features/`.
 - If you believe an acceptance test is wrong, say so in the summary you hand over with your work, which goes into the pull request description, and explain why. Do not change the test. The test author and the owner decide, and a corrected version is tagged as the next `v<n>`.

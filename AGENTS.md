@@ -59,22 +59,23 @@ An automatic check rejects a pull request that changes any of these protected pa
 - a `tsconfig.json`, `tsconfig.*.json` or `package.json` below the top folder
 - `.gitmodules` and anything under `.husky/`
 - anything under `features/`, and any `*.feature`, `*.feature.md` or `*.steps.*` file outside `test/acceptance/<issue-key>/` for the issue of the branch
-- under `nodes/` and `credentials/`, a script file other than `.ts`
-- any path through a folder named `node_modules`
+- under `nodes/` and `credentials/`, any file other than `.ts`, `.json`, `.svg` and `.png`
+- any path through a folder named `node_modules`, an `npm-shrinkwrap.json` in any folder, and `.tgz` and `.tar` archives
 - in any folder, a file or folder that coding agents or editors read as instructions or settings, such as a second `AGENTS.md`, an `.mcp.json`, or anything under `.vscode/` or `.devcontainer/` (`.github/scripts/pr-guard.sh` has the full list of names)
-- `package-lock.json`, and the `scripts`, `dependencies`, `devDependencies` and `peerDependencies` sections of `package.json` (other fields, such as `n8n`, may change)
+- `package-lock.json`, and the `scripts`, `dependencies`, `devDependencies`, `peerDependencies`, `optionalDependencies`, `overrides`, `bundledDependencies`, `bundleDependencies` and `workspaces` sections of `package.json` (other fields, such as `n8n`, may change)
+- a symbolic link or a gitlink (submodule entry), in any folder
 
-It also rejects a pull request that edits acceptance tests, deletes or renames a test file, marks a test as skipped or focused, or comes from a branch under `issue/` without an issue key. If you need a protected file changed, say so in your hand-over summary.
+The check compares these names in any letter case. It also rejects a pull request that edits acceptance tests, deletes or renames a test file, marks a test as skipped, focused, todo or expected to fail, or makes it conditional with `.skipIf` or `.runIf`, adds a dynamic `import(` to a `.ts` file under `nodes/` or `credentials/`, or comes from a branch under `issue/` without an issue key. If you need a protected file changed, say so in your hand-over summary.
 
 ## Where tests go
 
 - Unit tests: `test/**/*.test.mts`.
-- Feature files and step definitions for an issue live only in its own directory, `test/acceptance/<issue-key>/`, where they are the agreed tests. A pull request adds, changes or deletes none anywhere else, and nothing under `features/`, which holds older scenarios. A feature file in `test/acceptance/<issue-key>/` uses the step defined in that same directory when another directory defines the same text. A step without a definition fails the run. A skip tag on a scenario fails the run like any other skipped test.
+- Feature files (`*.feature`, `*.feature.md`) and step files (`*.steps.*`) for an issue live only in its own directory, `test/acceptance/<issue-key>/`, where they are the agreed tests. A pull request adds, changes or deletes none anywhere else, and nothing under `features/`, which holds older scenarios. Where a step file in another directory defines the same step text, the feature files of `test/acceptance/<issue-key>/` use the definition of their own directory, unless the other definition sets a priority of 1000000 or more. A step without a definition fails the run. A skip tag on a scenario fails the run like any other skipped test.
 - Recorded API responses: `test/fixtures/`, which pull requests do not change.
 
-A skipped, todo or conditional test, a test marked as expected to fail, or a test file with no tests, fails the run.
+The run fails when a test ends as skipped or todo, when a test is marked as expected to fail, or when a test file collects no tests. A focused test fails the run as well. The pull request check refuses `.skip`, `.todo`, `.fails`, `.skipIf` and `.runIf`, `.only` on a test function, and scenario tags that skip, focus or postpone a scenario or expect it to fail.
 
-Test files use the `.mts` extension because the n8n linter checks every `.ts` file as shipped node code and rejects test imports such as `vitest`. In tests, import TypeScript files with their extension, for example `'../nodes/<Name>/<Name>.node.ts'`.
+Test files use the `.mts` extension because the n8n linter checks every `.ts` file as shipped node code. It rejects static imports of test packages such as `vitest`, and dynamic imports that name such a package literally. The pull request check refuses any dynamic `import(` in a `.ts` file under `nodes/` or `credentials/`. In tests, import TypeScript files with their extension, for example `'../nodes/<Name>/<Name>.node.ts'`.
 
 ## What done means
 

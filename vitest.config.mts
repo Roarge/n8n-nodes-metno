@@ -3,8 +3,9 @@ import { quickpickle } from 'quickpickle';
 import { defineConfig } from 'vitest/config';
 
 // Tests and step definitions use the .mts extension. The n8n lint configuration checks every
-// *.ts file against the rules for shipped node code, which forbid imports such as vitest or
-// node:https. Test code never ships, so it lives in .mts files that the type check still covers.
+// *.ts file against the rules for shipped node code, which forbid static imports of packages
+// such as vitest or node:https, and dynamic imports that name such a package literally. Test code
+// never ships, so it lives in .mts files that the type check still covers.
 // Files ending in .ts are matched as well, so that a test is never silently left out. Such a
 // file then fails lint with a message that points at the import.
 
@@ -12,7 +13,9 @@ import { defineConfig } from 'vitest/config';
 const networkGuard = './test/support/network-guard.mts';
 
 // Step definitions for the Gherkin scenarios. Every file under features/steps/ and every
-// *.steps.mts file under test/acceptance/ is loaded, so a new step file needs no registration.
+// *.steps.mts or *.steps.ts file under test/acceptance/ is loaded. The pull request check accepts
+// step files only in the directory of the issue under test/acceptance/, where they must match the
+// agreed tests.
 const stepFiles = globSync([
 	'features/steps/**/*.{mts,ts}',
 	'test/acceptance/**/*.steps.{mts,ts}',
@@ -58,7 +61,9 @@ export default defineConfig({
 				},
 			},
 			{
-				// Feature files under features/, and any directly in test/acceptance/.
+				// Feature files under features/. The second pattern keeps a feature file placed directly
+				// in test/acceptance/ from being left out, although the pull request check refuses one
+				// there.
 				test: {
 					name: 'features',
 					include: ['features/**/*.feature', 'test/acceptance/*.feature'],
