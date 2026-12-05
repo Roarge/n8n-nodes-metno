@@ -26,19 +26,33 @@ type Send = (options: IHttpRequestOptions) => Promise<IN8nHttpFullResponse>;
 
 /**
  * Returns a function that sends one request for `path` (the part of the URL after
- * `https://api.met.no/weatherapi`, starting with `/`, with its query already encoded). The
- * function is made for one execution: its requests run one at a time and start at least 200 ms
- * apart. The returned promise rejects only when the request fails on the network; a failing
- * status is returned in `statusCode` for the caller to report.
+ * `https://api.met.no/weatherapi`, starting with `/`, with its query already encoded) with the
+ * User-Agent built from `contact`. The function is made for one execution: its requests run one
+ * at a time and start at least 200 ms apart. The returned promise rejects only when the request
+ * fails on the network; a failing status is returned in `statusCode` for the caller to report.
  */
 export function createMetRequester(
 	send: Send,
 	contact: string,
 ): (path: string) => Promise<MetResponse> {
+	const request = createSpacedRequest(send);
+	return (path: string) => request(path, contact);
+}
+
+/**
+ * Returns a function that sends one request for `path` with the User-Agent built from the
+ * `contact` given with that call. Every call made on the same returned function shares one queue
+ * and one spacing, so the requests of all input items of one execution run one at a time and
+ * start at least 200 ms apart (R-REQ-04). The returned promise rejects only when the request
+ * fails on the network; a failing status is returned in `statusCode` for the caller to report.
+ */
+export function createSpacedRequest(
+	send: Send,
+): (path: string, contact: string) => Promise<MetResponse> {
 	let queue: Promise<unknown> = Promise.resolve();
 	let lastStart: number | undefined;
 
-	return (path: string) => {
+	return (path: string, contact: string) => {
 		const result = queue.then(async () => {
 			if (lastStart !== undefined) {
 				const wait = lastStart + minimumStartGapMs - Date.now();

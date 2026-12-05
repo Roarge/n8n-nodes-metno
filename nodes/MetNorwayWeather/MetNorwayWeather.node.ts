@@ -3,7 +3,7 @@
 // R-UI-01). Its resource Sun and Moon has the operations Get Sun Events and Get Moon Events, which
 // ask Sunrise for a point, an optional Date and an optional Offset (R-SM-01, R-SM-02). Its resource
 // Ocean Forecast has the operation Get, which asks Oceanforecast for a point (R-OC-01). The request
-// is sent through createMetRequester, after the Contact and the inputs have been checked.
+// is sent through createSpacedRequest, after the Contact and the inputs have been checked.
 
 import { NodeApiError, NodeConnectionTypes } from 'n8n-workflow';
 import type {
@@ -28,7 +28,7 @@ import { simplifySunMoon, type SunMoonOperation } from './sunMoon';
 import { simplifySubseasonal, subseasonalCoverage, subseasonalProduct } from './subseasonal';
 import { prepareHarbour, readTideTable, tidePath, tideProduct, unreadableError } from './tide';
 import { buildSource, creditSource, oceanItemSource, sunMoonSource } from './source';
-import { createMetRequester } from './transport';
+import { createSpacedRequest } from './transport';
 
 // Statuses that give a body with data (R-OUT-02). Other statuses are reported by ROA-21.
 const bodyStatuses = [200, 203];
@@ -364,6 +364,15 @@ export class MetNorwayWeather implements INodeType {
 		const returnData: INodeExecutionData[] = [];
 		// Set by a 403 or 429: no further request is sent in this execution (R-ER-12).
 		let stopped: NodeApiError | undefined;
+		// One requester for the whole execution, so the requests of all items share one spacing
+		// (R-REQ-04).
+		const send = (options: IHttpRequestOptions): Promise<IN8nHttpFullResponse> =>
+			this.helpers.httpRequestWithAuthentication.call(
+				this,
+				credentialType,
+				options,
+			) as Promise<IN8nHttpFullResponse>;
+		const request = createSpacedRequest(send);
 
 		for (let itemIndex = 0; itemIndex < items.length; itemIndex++) {
 			if (stopped !== undefined) {
@@ -447,13 +456,7 @@ export class MetNorwayWeather implements INodeType {
 				simplify = (body) => simplifyForecast(body);
 			}
 
-			const send = (options: IHttpRequestOptions): Promise<IN8nHttpFullResponse> =>
-				this.helpers.httpRequestWithAuthentication.call(
-					this,
-					credentialType,
-					options,
-				) as Promise<IN8nHttpFullResponse>;
-			const response = await createMetRequester(send, contact)(path);
+			const response = await request(path, contact);
 
 			if (!bodyStatuses.includes(response.statusCode)) {
 				const area =
