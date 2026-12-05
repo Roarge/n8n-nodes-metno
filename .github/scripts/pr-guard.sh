@@ -32,8 +32,19 @@
 #     acceptance directory the pull request touches
 #   - changes an acceptance directory for which no tests/<issue-key>/v<n> tag exists
 #   - deletes or renames a test file
-#   - marks a test as skipped, focused, pending or expected to fail
+#   - marks a test as skipped, focused, pending or expected to fail. test-markers.sh in this
+#     folder holds the text checks.
+#   - adds, changes or deletes anything under features/, a feature or step file (*.feature,
+#     *.feature.md, *.steps.*) outside test/acceptance/<issue-key>/ for the issue key in the
+#     branch name, a path through a folder named node_modules, or a script file other than .ts
+#     under nodes/ or credentials/. test-paths.sh in this folder holds these path checks.
+# pr-guard-test.sh tests the text checks and the path checks.
 set -euo pipefail
+
+# shellcheck source=test-markers.sh
+source "$(dirname "${BASH_SOURCE[0]}")/test-markers.sh"
+# shellcheck source=test-paths.sh
+source "$(dirname "${BASH_SOURCE[0]}")/test-paths.sh"
 
 if [ "$#" -ne 3 ]; then
 	echo "Usage: $0 <base-sha> <head-sha> <head-branch-name>" >&2
@@ -55,6 +66,12 @@ fail() {
 }
 
 merge_base=$(git merge-base "$base_sha" "$head_sha")
+
+# The issue key from a branch named issue/<issue-key>-<slug>, or empty.
+branch_key=''
+if [[ "$branch" =~ ^issue/([A-Z][A-Z0-9]*-[0-9]+)-[A-Za-z0-9] ]]; then
+	branch_key=${BASH_REMATCH[1]}
+fi
 
 # Test files: everything under features/ and everything under test/ except recorded responses.
 is_test_file() {
@@ -124,6 +141,11 @@ while IFS= read -r -d '' status && IFS= read -r -d '' path; do
 			fail "$path: a tsconfig or package.json below the top folder is not accepted in pull requests." ;;
 	esac
 
+	problem=$(path_problem "$path" "$branch_key")
+	if [ -n "$problem" ]; then
+		fail "$path: $problem"
+	fi
+
 	if [[ "$path" =~ ^test/acceptance/([^/]+)/ ]]; then
 		touched_keys+=("${BASH_REMATCH[1]}")
 	fi
@@ -136,12 +158,12 @@ while IFS= read -r -d '' status && IFS= read -r -d '' path; do
 		content=$(git show "$head_sha:$path")
 		case "$path" in
 			*.feature)
-				if grep -nE '(^|[[:space:]])@(skip|only|todo|wip|fails|failing|should-fail|soft|softfail)([[:space:]]|$)' <<<"$content" >/dev/null; then
+				if feature_has_marker "$content"; then
 					fail "$path: a scenario is tagged to be skipped, focused, pending or expected to fail."
 				fi
 				;;
 			*.ts | *.mts | *.js | *.mjs | *.cts | *.cjs)
-				if grep -nE '\.(skip|only|todo|fails|skipIf|runIf)([^A-Za-z0-9_$]|$)|(^|[^A-Za-z0-9_$.])(xit|xtest|xdescribe|fit|fdescribe)[[:space:]]*\(' <<<"$content" >/dev/null; then
+				if code_has_marker "$content"; then
 					fail "$path: a test is marked skip, only, todo or fails, or made conditional."
 				fi
 				;;
@@ -157,8 +179,8 @@ fi
 # Keys to compare with their agreed tag: the key from the branch name, plus every acceptance
 # directory the pull request touches.
 keys=()
-if [[ "$branch" =~ ^issue/([A-Z][A-Z0-9]*-[0-9]+)-[A-Za-z0-9] ]]; then
-	keys+=("${BASH_REMATCH[1]}")
+if [ -n "$branch_key" ]; then
+	keys+=("$branch_key")
 elif [[ "$branch" == issue/* ]]; then
 	fail "Branch '$branch' must be named issue/<issue-key>-<slug>, with an issue key such as ROA-12, for example issue/ROA-12-hourly-forecast."
 else

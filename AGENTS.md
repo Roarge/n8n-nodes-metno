@@ -58,6 +58,9 @@ An automatic check rejects a pull request that changes any of these protected pa
 - `.npmrc`, `.nvmrc`, `.node-version`, `.tool-versions`, `.yarnrc` files, `.pnpmfile.cjs` and `pnpm-workspace.yaml`
 - a `tsconfig.json`, `tsconfig.*.json` or `package.json` below the top folder
 - `.gitmodules` and anything under `.husky/`
+- anything under `features/`, and any `*.feature`, `*.feature.md` or `*.steps.*` file outside `test/acceptance/<issue-key>/` for the issue of the branch
+- under `nodes/` and `credentials/`, a script file other than `.ts`
+- any path through a folder named `node_modules`
 - in any folder, a file or folder that coding agents or editors read as instructions or settings, such as a second `AGENTS.md`, an `.mcp.json`, or anything under `.vscode/` or `.devcontainer/` (`.github/scripts/pr-guard.sh` has the full list of names)
 - `package-lock.json`, and the `scripts`, `dependencies`, `devDependencies` and `peerDependencies` sections of `package.json` (other fields, such as `n8n`, may change)
 
@@ -66,7 +69,7 @@ It also rejects a pull request that edits acceptance tests, deletes or renames a
 ## Where tests go
 
 - Unit tests: `test/**/*.test.mts`.
-- Behaviour a user of the node would recognise: Gherkin scenarios in `features/*.feature`, with step definitions in `features/steps/*.mts`. A step without a definition fails the run. A skip tag on a scenario fails the run like any other skipped test.
+- Feature files and step definitions for an issue live only in its own directory, `test/acceptance/<issue-key>/`, where they are the agreed tests. A pull request adds, changes or deletes none anywhere else, and nothing under `features/`, which holds older scenarios. A feature file in `test/acceptance/<issue-key>/` uses the step defined in that same directory when another directory defines the same text. A step without a definition fails the run. A skip tag on a scenario fails the run like any other skipped test.
 - Recorded API responses: `test/fixtures/`, which pull requests do not change.
 
 A skipped, todo or conditional test, a test marked as expected to fail, or a test file with no tests, fails the run.

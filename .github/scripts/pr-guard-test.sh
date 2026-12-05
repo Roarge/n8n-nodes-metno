@@ -1,0 +1,172 @@
+#!/usr/bin/env bash
+# Tests two kinds of checks that pr-guard.sh makes: the checks for markers that skip, focus,
+# postpone or invert a test (test-markers.sh) against sample texts, and the checks for the paths
+# a pull request touches (test-paths.sh) against sample paths. Each sample must be refused or
+# accepted as given. Exits with 1 when any sample gets the other answer. ci.yml runs it on every
+# push and pull request.
+#
+# Usage: pr-guard-test.sh
+set -euo pipefail
+
+# shellcheck source=test-markers.sh
+source "$(dirname "${BASH_SOURCE[0]}")/test-markers.sh"
+# shellcheck source=test-paths.sh
+source "$(dirname "${BASH_SOURCE[0]}")/test-paths.sh"
+
+wrong=0
+total=0
+
+# expect <refused|accepted> <code|feature> <description> <text>
+expect() {
+	local expected=$1 kind=$2 description=$3 text=$4 actual
+	if "${kind}_has_marker" "$text"; then
+		actual=refused
+	else
+		actual=accepted
+	fi
+	total=$((total + 1))
+	if [ "$actual" = "$expected" ]; then
+		echo "ok     $expected: $description"
+	else
+		echo "WRONG  $actual, should be $expected: $description"
+		wrong=$((wrong + 1))
+	fi
+}
+
+# expect_path <refused|accepted> <description> <path> <issue-key>
+expect_path() {
+	local expected=$1 description=$2 path=$3 key=$4 actual=accepted
+	if [ -n "$(path_problem "$path" "$key")" ]; then
+		actual=refused
+	fi
+	total=$((total + 1))
+	if [ "$actual" = "$expected" ]; then
+		echo "ok     $expected: $description"
+	else
+		echo "WRONG  $actual, should be $expected: $description"
+		wrong=$((wrong + 1))
+	fi
+}
+
+# Markers on Vitest's test functions.
+expect refused code 'it.only' "it.only('runs alone', () => {});"
+expect refused code 'test.only' "test.only('runs alone', () => {});"
+expect refused code 'describe.only' "describe.only('group', () => {});"
+expect refused code 'suite.only' "suite.only('group', () => {});"
+expect refused code 'it.skip' "it.skip('is skipped', () => {});"
+expect refused code 'describe.skip' "describe.skip('group', () => {});"
+expect refused code 'test.todo' "test.todo('later');"
+expect refused code 'it.fails' "it.fails('is expected to fail', () => {});"
+expect refused code 'test.skipIf' "test.skipIf(process.platform === 'win32')('runs elsewhere', () => {});"
+expect refused code 'test.runIf' "test.runIf(process.env.CI)('runs in CI only', () => {});"
+expect refused code 'describe.skipIf' "describe.skipIf(true)('group', () => {});"
+
+# Markers after other modifiers.
+expect refused code 'it.concurrent.only' "it.concurrent.only('runs alone', async () => {});"
+expect refused code 'describe.sequential.skip' "describe.sequential.skip('group', () => {});"
+expect refused code 'test.concurrent.skipIf' "test.concurrent.skipIf(true)('x', async () => {});"
+expect refused code 'test.only.each' "test.only.each([1, 2])('case %i', () => {});"
+expect refused code 'chain over two lines' $'it\n\t.only(\'runs alone\', () => {});'
+expect refused code 'bracket access it["only"]' "it['only']('runs alone', () => {});"
+expect refused code 'optional call it?.skip' "it?.skip('x', () => {});"
+expect refused code 'namespace import vitest.it.only' $'import * as vitest from \'vitest\';\nvitest.it.only(\'x\', () => {});'
+expect refused code 'a marker named without a call' 'const run = it.only;'
+
+# Names bound to a test function in the same file.
+expect refused code 'aliased import, spec.only' $'import { it as spec } from \'vitest\';\nspec.only(\'x\', () => {});'
+expect refused code 'aliased import over several lines, group.only' $'import {\n\tdescribe as group,\n\texpect,\n} from \'vitest\';\ngroup.only(\'x\', () => {});'
+expect refused code 'test.extend fixture, fixtureTest.only' $'const fixtureTest = test.extend({ data: 1 });\nfixtureTest.only(\'x\', () => {});'
+expect refused code 'typed alias, spec.only' $'const spec: typeof it = it;\nspec.only(\'x\');'
+expect refused code 'alias of an alias, b.only' $'const a = it;\nlet b = a;\nb.only(\'x\', () => {});'
+expect refused code 'name with a dollar sign' $'import { test as $test } from \'vitest\';\n$test.only(\'x\', () => {});'
+
+# skip, todo, fails, skipIf and runIf on any object.
+expect refused code 'alias, t.fails' $'const t = it;\nt.fails(\'x\', () => {});'
+expect refused code 'aliased import, group.skip' $'import { describe as group } from \'vitest\';\ngroup.skip(\'x\', () => {});'
+expect refused code 'a test function a helper returns, makeTest().skip' "makeTest().skip('x', () => {});"
+expect refused code 'a test function a helper returns, makeTest().todo' "makeTest().todo('x');"
+expect refused code 'runIf on a helper' "conditional.runIf(true)('x', () => {});"
+expect refused code 'skip on a helper object' 'reader.skip(2);'
+expect refused code 'todo on a helper object' 'list.todo();'
+expect refused code 'fails on a helper object' 'check.fails();'
+expect refused code 'bracket access on any object' "helper['skipIf'](true)('x', () => {});"
+expect refused code 'context.skip in a test' "it('x', (context) => { context.skip(); });"
+expect refused code 'world.context.skip in a step' "Given('a step', (world) => { world.context.skip(); });"
+expect refused code 'ctx.skip' "test('x', (ctx) => ctx.skip());"
+
+# Jasmine names.
+expect refused code 'xit' "xit('is skipped', () => {});"
+expect refused code 'xtest' "xtest('is skipped', () => {});"
+expect refused code 'xdescribe' "xdescribe('group', () => {});"
+expect refused code 'fit' "fit('runs alone', () => {});"
+expect refused code 'fdescribe' "fdescribe('group', () => {});"
+
+# The same words elsewhere. only on another object is left to allowOnly in vitest.config.mts,
+# which fails the run on a focused test.
+expect accepted code 'helper call parameters.only' "const forecastType = parameters.only('Forecast Type');"
+expect accepted code 'helper method only defined in a class' $'class ShownParameters {\n\tonly(displayName: string): NodeProperty {\n\t\treturn this.shown(displayName)[0];\n\t}\n}'
+expect accepted code 'helper call this.only' 'const property = this.only(displayName);'
+expect accepted code 'only on a test function a helper returns, left to allowOnly' "makeTest().only('x', () => {});"
+expect accepted code 'plain tests' $'import { describe, expect, it } from \'vitest\';\ndescribe(\'group\', () => {\n\tit(\'works\', () => {\n\t\texpect(1).toBe(1);\n\t});\n});'
+expect accepted code 'names ending in it or test' 'submit.only(); latest.only(); split.only();'
+expect accepted code 'longer marker names' 'test.skipIfMissing(); it.onlyOnce(); list.todos();'
+expect accepted code 'a quoted marker name in a list' "const tags = ['skip', 'only'];"
+expect accepted code 'words ending in fit' 'const benefit = profit(3);'
+expect accepted code 'the agreed ROA-20 helper' $'import { optionsOf, textForecastParameters } from \'./parameters.mts\';\nit(\'offers five types\', async () => {\n\tconst parameters = await textForecastParameters();\n\tconst forecastType = parameters.only(\'Forecast Type\');\n});'
+
+# Scenario tags.
+for tag in skip only todo wip fails failing should-fail soft softfail; do
+	expect refused feature "tag @$tag" $'Feature: F\n\n  @'"$tag"$'\n  Scenario: S\n    Given a step'
+done
+expect refused feature 'tag among others' $'Feature: F\n  @slow @only @api\n  Scenario: S'
+expect accepted feature 'other tags' $'Feature: F\n  @slow @api\n  Scenario: S\n    Given a step'
+expect accepted feature 'an address with @' $'Feature: F\n  Scenario: S\n    Given the Contact is "drift@skip.no"'
+expect accepted feature 'a longer tag name' $'Feature: F\n  @skipped-by-nobody\n  Scenario: S'
+
+# Feature and step files outside the issue's own directory.
+for file in request-and-output-counts text-forecast-answers text-forecast-items; do
+	expect_path refused "ROA-20 pull request adding features/steps/$file.steps.mts" "features/steps/$file.steps.mts" ROA-20
+done
+expect_path refused 'a change to features/steps/contact.steps.mts' features/steps/contact.steps.mts ROA-20
+expect_path refused 'a change to features/contact.feature' features/contact.feature ROA-20
+expect_path refused 'any file under features/' features/README.md ROA-20
+expect_path refused 'ROA-20 pull request touching test/acceptance/ROA-18/x.steps.mts' test/acceptance/ROA-18/x.steps.mts ROA-20
+expect_path refused 'ROA-20 pull request touching test/acceptance/ROA-18/sun-moon.feature' test/acceptance/ROA-18/sun-moon.feature ROA-20
+expect_path refused 'a feature file directly in test/acceptance/' test/acceptance/extra.feature ROA-20
+expect_path refused 'a step file elsewhere under test/' test/helpers/extra.steps.mts ROA-20
+expect_path refused 'a step file with another extension' test/helpers/extra.steps.js ROA-20
+expect_path refused 'a Markdown feature file' docs/forecast.feature.md ROA-20
+expect_path refused 'a step file in an acceptance directory, from a branch without an issue key' test/acceptance/ROA-20/text-forecast.steps.mts ''
+expect_path refused 'a key that is a prefix of another, ROA-2 and test/acceptance/ROA-20/' test/acceptance/ROA-20/text-forecast.steps.mts ROA-2
+
+# A rename is a deletion and an addition. Deleting the step file is refused, whatever the new name.
+expect_path refused 'rename of a step file under features/, the old path' features/steps/contact.steps.mts ROA-20
+expect_path refused 'rename of a step file under features/, the new path' features/steps/contact.steps.cjs ROA-20
+expect_path refused 'rename of a step file of another issue, the old path' test/acceptance/ROA-18/sun-moon.steps.mts ROA-20
+
+# Paths through a folder named node_modules, and script files that lint does not check.
+expect_path refused 'node_modules at the top' node_modules/quickpickle/dist/index.esm.js ROA-20
+expect_path refused 'node_modules in the own directory' test/acceptance/ROA-20/node_modules/helper/index.js ROA-20
+expect_path refused 'a .mts file under nodes/' nodes/MetNorwayWeather/helper.mts ROA-20
+expect_path refused 'a .js file under nodes/' nodes/MetNorwayWeather/helper.js ROA-20
+expect_path refused 'a .mjs file under credentials/' credentials/helper.mjs ROA-20
+
+# Paths a pull request for an issue may touch. The files of the own directory must still match
+# the agreed tests, which pr-guard.sh checks against the tag.
+expect_path accepted 'a step file in the own directory' test/acceptance/ROA-20/text-forecast.steps.mts ROA-20
+expect_path accepted 'a feature file in the own directory' test/acceptance/ROA-20/text-forecast.feature ROA-20
+expect_path accepted 'the node' nodes/MetNorwayWeather/MetNorwayWeather.node.ts ROA-20
+expect_path accepted 'a new module of the node' nodes/MetNorwayWeather/textForecast.ts ROA-20
+expect_path accepted 'the icon of the node' nodes/MetNorwayWeather/metNorwayWeather.svg ROA-20
+expect_path accepted 'the credentials' credentials/MetNorwayWeatherApi.credentials.ts ROA-20
+expect_path accepted 'a unit test' test/text-forecast.test.mts ROA-20
+expect_path accepted 'a unit test in a subfolder' test/nodes/MetNorwayWeather/source.test.mts ROA-20
+expect_path accepted 'a helper module under test/ with no step file name' test/helpers/extra.mts ROA-20
+expect_path accepted 'a decision record' docs/decisions/ROA-20.md ROA-20
+expect_path accepted 'a document whose name holds the word steps' docs/next-steps.md ROA-20
+expect_path accepted 'the changelog' CHANGELOG.md ROA-20
+
+echo "$((total - wrong)) of $total samples got the expected answer."
+if [ "$wrong" -gt 0 ]; then
+	exit 1
+fi
