@@ -8,7 +8,7 @@ import { defineConfig } from 'vitest/config';
 // Files ending in .ts are matched as well, so that a test is never silently left out. Such a
 // file then fails lint with a message that points at the import.
 
-// Loaded before every test file in both projects. Any real network call fails the test.
+// Loaded before every test file in every project. Any real network call fails the test.
 const networkGuard = './test/support/network-guard.mts';
 
 // Step definitions for the Gherkin scenarios. Every file under features/steps/ and every
@@ -18,10 +18,30 @@ const stepFiles = globSync([
 	'test/acceptance/**/*.steps.{mts,ts}',
 ]).map((file) => `./${file}`);
 
+// The directories under test/acceptance/ that hold feature files. The feature files of each run
+// in a project of their own, where a step defined in that directory wins over the same text
+// defined anywhere else. See test/support/step-scope.mts.
+const acceptanceDirectories = [
+	...new Set(globSync('test/acceptance/*/**/*.feature').map((file) => file.split(/[\\/]/)[2] as string)),
+].sort();
+
 // A tag name no feature file uses. See the QuickPickle options below.
 const noTag = '@tag-behaviour-disabled';
 
 export default defineConfig({
+	// The plugin is set here and not in the projects, so that every project shares one Vite server
+	// and each file is transformed once.
+	plugins: [
+		quickpickle({
+			// No tag may invert a scenario's result or let it carry on after a failed step. A step
+			// without a definition throws "Undefined" and fails the scenario. The skip and todo
+			// tags (@skip, @todo, @wip) keep their meaning, so such a scenario ends as skipped and
+			// the reporter below fails the run. QuickPickle merges arrays with its defaults item by
+			// item, so an empty array would keep the default tags. A single string replaces them.
+			failTags: noTag,
+			softFailTags: noTag,
+		}),
+	],
 	test: {
 		// A focused test (.only) fails the run instead of hiding the rest of the suite.
 		allowOnly: false,
@@ -38,24 +58,21 @@ export default defineConfig({
 				},
 			},
 			{
-				plugins: [
-					quickpickle({
-						// No tag may invert a scenario's result or let it carry on after a failed
-						// step. A step without a definition throws "Undefined" and fails the
-						// scenario. The skip and todo tags (@skip, @todo, @wip) keep their meaning,
-						// so such a scenario ends as skipped and the reporter above fails the run.
-						// QuickPickle merges arrays with its defaults item by item, so an empty
-						// array would keep the default tags. A single string replaces them.
-						failTags: noTag,
-						softFailTags: noTag,
-					}),
-				],
+				// Feature files under features/, and any directly in test/acceptance/.
 				test: {
 					name: 'features',
-					include: ['features/**/*.feature', 'test/acceptance/**/*.feature'],
+					include: ['features/**/*.feature', 'test/acceptance/*.feature'],
 					setupFiles: [networkGuard, ...stepFiles],
 				},
 			},
+			...acceptanceDirectories.map((directory) => ({
+				test: {
+					name: `features ${directory}`,
+					include: [`test/acceptance/${directory}/**/*.feature`],
+					setupFiles: [networkGuard, './test/support/step-scope.mts', ...stepFiles],
+					provide: { ownStepDirectory: `test/acceptance/${directory}/` },
+				},
+			})),
 		],
 	},
 });
