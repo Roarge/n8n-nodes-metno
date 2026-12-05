@@ -67,6 +67,17 @@ export function buildSource(options: {
 	};
 }
 
+/** The warning that a 203 answer adds to the source of its items (R-ER-10). */
+export const deprecatedWarning = 'MET Norway marks this product version as deprecated or in beta.';
+
+/**
+ * Returns the source with `warning` added when MET answered with 203 (R-ER-10). Any other status
+ * gives the source unchanged, with no warning key.
+ */
+export function withStatusWarning(source: Record<string, unknown>, statusCode: number): Record<string, unknown> {
+	return statusCode === 203 ? { ...source, warning: deprecatedWarning } : source;
+}
+
 /** The note that goes with the derived fields of an item (R-OUT-06). */
 export const derivedNote =
 	'Values in the derived fields are computed by n8n-nodes-metno and are not the responsibility of MET Norway.';

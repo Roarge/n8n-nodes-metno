@@ -3,8 +3,36 @@
 // cause is declared with the `failure` option, which n8n 3.37 and later read. The classes and
 // causes are chosen as docs/decisions/ROA-21.md records.
 
-import { NodeApiError } from 'n8n-workflow';
+import { NodeApiError, NodeOperationError } from 'n8n-workflow';
 import type { Failure, INode, JsonObject } from 'n8n-workflow';
+
+/**
+ * The input error for a redirect that the node does not follow, or an HTML answer to a successful
+ * request (R-ER-08). The node asked for a path that MET does not serve, which the package can fix.
+ */
+export function unrecognisedPathError(node: INode, itemIndex?: number): NodeOperationError {
+	return new NodeOperationError(node, 'MET Norway does not recognise the request path', {
+		description:
+			'The node asked MET Norway for a path that MET does not serve, or MET sent a redirect or a web page instead of data. ' +
+			'Update the n8n-nodes-metno package to its latest version. If the problem remains, MET Norway may have changed its API.',
+		failure: { cause: 'configuration-invalid' },
+		itemIndex,
+	});
+}
+
+/**
+ * The API error for a 200 or 203 body that cannot be read, such as one cut off part way (R-ER-09).
+ * The answer came from MET, so it is an API error, and the service may be disrupted.
+ */
+export function unreadableResponseError(node: INode, itemIndex?: number): NodeApiError {
+	return new NodeApiError(node, {} as JsonObject, {
+		message: 'MET Norway sent a response that could not be read',
+		description:
+			'The answer from MET was cut off or is not valid JSON, so no values are given. The service may be disrupted. Try again later.',
+		failure: { cause: 'temporarily-unavailable' },
+		itemIndex,
+	});
+}
 
 /** A response from MET as the transport gives it: the status, the headers and the body as read. */
 export interface MetFailingResponse {
