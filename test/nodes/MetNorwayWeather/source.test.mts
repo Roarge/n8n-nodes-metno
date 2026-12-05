@@ -109,3 +109,16 @@ describe('creditSource', () => {
 		});
 	});
 });
+
+describe('sunMoonSource', () => {
+	it('holds the credit and names timeUtc as the derived field, with the note of R-OUT-06', async () => {
+		const module = (await import(sourceModule)) as { sunMoonSource: Record<string, unknown> };
+		expect(module.sunMoonSource).toStrictEqual({
+			attribution: 'Data from MET Norway',
+			licenceUrl: 'https://api.met.no/license_data.html',
+			derived: ['timeUtc'],
+			derivedNote:
+				'Values in the derived fields are computed by n8n-nodes-metno and are not the responsibility of MET Norway.',
+		});
+	});
+});

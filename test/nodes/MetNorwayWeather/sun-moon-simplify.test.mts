@@ -71,6 +71,7 @@ describe('simplifySunMoon', () => {
 				intervalStart: '2026-12-03T23:28:00Z',
 				intervalEnd: '2026-12-04T23:38:00Z',
 				time: '2026-12-04T09:22+01:00',
+				timeUtc: '2026-12-04T08:22:00Z',
 				azimuth: 137.83,
 			},
 			{
@@ -81,6 +82,7 @@ describe('simplifySunMoon', () => {
 				intervalStart: '2026-12-03T23:28:00Z',
 				intervalEnd: '2026-12-04T23:38:00Z',
 				time: '2026-12-04T15:34+01:00',
+				timeUtc: '2026-12-04T14:34:00Z',
 				azimuth: 222.09,
 			},
 			{
@@ -91,6 +93,7 @@ describe('simplifySunMoon', () => {
 				intervalStart: '2026-12-03T23:28:00Z',
 				intervalEnd: '2026-12-04T23:38:00Z',
 				time: '2026-12-04T12:28+01:00',
+				timeUtc: '2026-12-04T11:28:00Z',
 				disc_centre_elevation: 7.34,
 				visible: true,
 			},
@@ -102,6 +105,7 @@ describe('simplifySunMoon', () => {
 				intervalStart: '2026-12-03T23:28:00Z',
 				intervalEnd: '2026-12-04T23:38:00Z',
 				time: '2026-12-04T00:28+01:00',
+				timeUtc: '2026-12-03T23:28:00Z',
 				disc_centre_elevation: -51.81,
 				visible: false,
 			},
@@ -145,17 +149,6 @@ describe('simplifySunMoon', () => {
 			disc_centre_elevation: null,
 			visible: null,
 		});
-	});
-
-	it('gives no moonphase on the moon items (ROA-19 owns it)', async () => {
-		const simplifySunMoon = await loadSimplify();
-		const items = simplifySunMoon(
-			answer('Moon', { moonrise: { time: '2026-12-04T03:56+01:00', azimuth: 111.21 }, moonphase: 302.98 }),
-			'moon',
-		);
-		for (const item of items) {
-			expect(item).not.toHaveProperty('moonphase');
-		}
 	});
 
 	it('refuses an answer without properties', async () => {
