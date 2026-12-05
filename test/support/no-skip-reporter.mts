@@ -2,9 +2,8 @@
 //
 // It makes the run fail when any test or scenario ends as skipped, todo or pending, when a test is
 // marked as expected to fail (test.fails), or when a test file collects no tests. The pull request
-// guard also looks for skip, only and fails markers in the text of test files, but text can be
-// written in ways a pattern does not catch. This check looks at the results and the options of
-// each test instead, so it holds however a test was skipped or marked.
+// guard refuses skip, only, todo and fails markers in the text of test files. This check looks at
+// the results and the options of each test instead.
 
 import type { Reporter, TestModule } from 'vitest/node';
 

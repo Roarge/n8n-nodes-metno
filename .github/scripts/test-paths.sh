@@ -8,8 +8,11 @@
 # Prints why a pull request for the issue <issue-key> may not add, change or delete <path>, or
 # nothing when these checks allow it. <issue-key> is empty when the branch name gives none. The
 # files in test/acceptance/<issue-key>/ are allowed here, and pr-guard.sh compares that directory
-# with the agreed tests. Names and extensions are compared in lower case, so that a name in
-# capitals cannot pass for another file on a system that ignores letter case.
+# with the agreed tests. The names and extensions that are refused are compared in lower case, so
+# that a name in capitals cannot pass for another file on a system that ignores letter case. Two
+# comparisons are exact instead: the own directory test/acceptance/<issue-key>/, and the
+# extensions accepted under nodes/ and credentials/. So test/acceptance/roa-12/x.steps.mts and
+# nodes/x.TS are refused.
 path_problem() {
 	local path=$1 key=$2
 	local name=${path##*/}
@@ -67,8 +70,8 @@ path_problem() {
 	fi
 
 	# Lint checks the .ts files of the node and the credentials. Only those and the data and image
-	# files listed here are accepted there, so no code of another kind, such as .mjs, .node or
-	# .wasm, sits beside them unchecked. These extensions are compared as written.
+	# files listed here are accepted there, with the extension in lower case. Every other file is
+	# refused, .mjs, .node and .wasm included.
 	case "$lower" in
 		nodes/* | credentials/*)
 			case "$name" in
