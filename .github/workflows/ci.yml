@@ -30,7 +30,8 @@ jobs:
       - name: Run the checks
         run: bash scripts/check.sh
 
-      # The guard (guard.yml) runs its script from the base branch. This step tests the script as
-      # this commit has it, so that a change to the guard is tested before it is merged.
+      # The guard (guard.yml) runs its scripts from the base branch. This step tests the scripts as
+      # this commit has them, so that a change to the guard is tested before it is merged. It needs
+      # the dependencies that the step above installs.
       - name: Test the pull request guard
         run: bash .github/scripts/pr-guard-test.sh

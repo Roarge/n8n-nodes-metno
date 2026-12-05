@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
-# Tests pr-guard.sh. The text checks (test-markers.sh) run against sample texts, the path checks
-# (test-paths.sh) against sample paths, and pr-guard.sh itself against commits of a temporary
-# repository that this script builds and removes. Each sample must be refused or accepted as
-# given. Exits with 1 when any sample gets the other answer. ci.yml runs it on every push and pull
-# request. It needs git and jq.
+# Tests pr-guard.sh and node-imports.sh. The text checks (test-markers.sh) run against sample
+# texts, the path checks (test-paths.sh) against sample paths, and pr-guard.sh and node-imports.sh
+# themselves against commits of a temporary repository that this script builds and removes. Each
+# sample must be refused or accepted as given. Exits with 1 when any sample gets the other answer.
+# ci.yml runs it on every push and pull request, after scripts/check.sh. It needs git, jq and
+# Node.js, and the dependencies from package-lock.json installed in this checkout, because
+# node-imports.sh runs the import check of this checkout with the TypeScript installed here.
 #
 # Usage: pr-guard-test.sh
 set -euo pipefail
@@ -210,6 +212,11 @@ fi
 # base. No network is needed, and the repository is removed when the script ends. Settings of the
 # machine are not read, and the commit identity is set in the temporary repository only.
 guard="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/pr-guard.sh"
+imports="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/node-imports.sh"
+if [ ! -f "$(dirname "$imports")/../../node_modules/typescript/package.json" ]; then
+	echo "node-imports.sh needs the dependencies from package-lock.json installed in this checkout. Run npm ci first." >&2
+	exit 2
+fi
 sandbox=$(mktemp -d)
 trap 'rm -rf "$sandbox"' EXIT
 repo=$sandbox/repo
@@ -217,6 +224,32 @@ export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 git init -q "$repo"
 git -C "$repo" config user.name 'Guard test'
 git -C "$repo" config user.email 'guard-test@example.invalid'
+
+# expect_imports <script> <passed|refused> <description> <head> [<text the output must hold>...]
+# runs node-imports.sh, or the copy of it given, on the head commit.
+expect_imports() {
+	local script=$1 expected=$2 description=$3 head=$4 output status actual text
+	shift 4
+	output=$(cd "$repo" && bash "$script" "$head" 2>&1) && status=0 || status=$?
+	case "$status" in
+		0) actual=passed ;;
+		1) actual=refused ;;
+		*) actual="stopped with exit code $status" ;;
+	esac
+	for text in "$@"; do
+		if ! grep -qF -- "$text" <<<"$output"; then
+			actual="$actual, without \"$text\""
+		fi
+	done
+	total=$((total + 1))
+	if [ "$actual" = "$expected" ]; then
+		echo "ok     $expected: node-imports.sh, $description"
+	else
+		echo "WRONG  $actual, should be $expected: node-imports.sh, $description"
+		grep -E '^::(error|notice)::' <<<"$output" | sed 's/^/         /' || true
+		wrong=$((wrong + 1))
+	fi
+}
 
 # put <path> <content>
 put() {
@@ -291,11 +324,57 @@ git -C "$repo" checkout -q --detach "$base"
 put credentials/helper.mjs 'export const helper = 1;'
 expect_guard refused 'a .mjs file under credentials/' "$(commit 'Script file')" '::error::credentials/helper.mjs:'
 
-# The code under nodes/ and credentials/ is left to test/support/node-imports.test.mts.
+# pr-guard.sh does not read the code under nodes/ and credentials/. node-imports.sh checks its
+# imports, here with the check and the TypeScript of this checkout. In guard.yml both come from the
+# base branch.
 git -C "$repo" checkout -q --detach "$base"
 put lib/lift.ts "void import(['quick', 'pickle'].join(''));"
 put credentials/Sample.credentials.ts $'import \'../lib/lift\';\nexport const sample = 1;'
-expect_guard passed 'an import from credentials/ of a module outside nodes/ and credentials/' "$(commit 'Outside import')"
+head=$(commit 'Outside import')
+expect_guard passed 'an import from credentials/ of a module outside nodes/ and credentials/' "$head"
+expect_imports "$imports" refused 'an import from credentials/ of a module outside nodes/ and credentials/' "$head" \
+	'::error::credentials/Sample.credentials.ts:1: ../lib/lift: a relative module name leads to a file in nodes/ or credentials/'
+
+git -C "$repo" checkout -q --detach "$base"
+expect_imports "$imports" passed 'the base, with no import' "$base" 'are accepted'
+
+git -C "$repo" checkout -q --detach "$base"
+put package.json '{ "name": "sample", "n8n": { "nodes": [] }, "scripts": { "test": "vitest run" }, "devDependencies": { "vitest": "5.1.2" }, "peerDependencies": { "n8n-workflow": "*" } }'
+put credentials/Sample.credentials.ts $'import { sleep } from \'n8n-workflow\';\nexport const sample = sleep;'
+expect_imports "$imports" passed 'an import of a package that package.json at the head lists under peerDependencies' "$(commit 'Peer import')"
+
+git -C "$repo" checkout -q --detach "$base"
+put credentials/runner.ts "export { Then } from 'quickpickle';"
+put nodes/Sample/Sample.node.ts $'void import([\'quick\', \'pickle\'].join(\'\'));\n// @ts-expect-error import.meta.glob comes from Vite\nvoid import.meta.glob(\'../../lib/*.mts\', { eager: true });'
+expect_imports "$imports" refused 'a development dependency, a dynamic import and import.meta.glob' "$(commit 'Loaders')" \
+	'::error::credentials/runner.ts:1: quickpickle: quickpickle is not listed' \
+	'::error::nodes/Sample/Sample.node.ts:1: import([' \
+	'::error::nodes/Sample/Sample.node.ts:3: import.meta.glob: '
+
+git -C "$repo" checkout -q --detach "$base"
+put lib/lift.ts "export { Then } from 'quickpickle';"
+ln -s ../lib/lift.ts "$repo/credentials/lift.ts"
+git -C "$repo" add -A
+git -C "$repo" update-index --add --cacheinfo "160000,$(printf '1%.0s' {1..40}),nodes/vendor"
+git -C "$repo" commit -q -m 'Links'
+expect_imports "$imports" refused 'a symbolic link and a gitlink, which are not written' "$(git -C "$repo" rev-parse HEAD)" \
+	'::error::credentials/lift.ts: a symbolic link is not read' '::error::nodes/vendor: an entry of mode 160000'
+
+git -C "$repo" checkout -q --detach "$base"
+put $'credentials/a\n::warning::b.ts' "import '../lib/lift';"
+expect_imports "$imports" refused 'a file name with a line break, written on one line' "$(commit 'Line break')" \
+	'::error::credentials/a\u000a::warning::b.ts:1: ../lib/lift: '
+
+git -C "$repo" checkout -q --detach "$base"
+put package.json '{ "name": "sample",'
+expect_imports "$imports" refused 'a package.json that is not valid JSON' "$(commit 'Broken package.json')" \
+	'::error::the import check did not run to the end (exit code 2)'
+
+# A base branch from before the check has no node-imports-cli.mts next to the script.
+mkdir -p "$sandbox/old/.github/scripts"
+cp "$imports" "$sandbox/old/.github/scripts/node-imports.sh"
+expect_imports "$sandbox/old/.github/scripts/node-imports.sh" passed 'a checkout without the check' "$head" \
+	'::notice::This branch has no test/support/node-imports-cli.mts'
 
 git -C "$repo" checkout -q --detach "$base"
 ln -s ../credentials/Sample.credentials.ts "$repo/test/link.mts"

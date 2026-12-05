@@ -13,6 +13,10 @@ name: Guard
 # data (diffs, trees, file contents). Nothing from the pull request is checked out, installed,
 # built or executed. The pull request's own code is run by ci.yml under "pull_request", which
 # gets no secrets and a read-only token.
+#
+# The import check runs code of the base branch only: its copy of the check and the development
+# dependencies that its package-lock.json gives, installed with install scripts disabled. The
+# files of the pull request are written to a temporary folder and read as text.
 
 on:
   pull_request_target:
@@ -51,3 +55,29 @@ jobs:
           HEAD_REF: ${{ github.event.pull_request.head.ref }}
         # The script comes from the base branch checked out above.
         run: bash .github/scripts/pr-guard.sh "$BASE_SHA" "$HEAD_SHA" "$HEAD_REF"
+
+      # The steps below run even when the step above fails, so that every problem is reported.
+      - name: Set up Node.js
+        if: ${{ !cancelled() }}
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          # No cache is read or written by this job.
+          package-manager-cache: false
+
+      - name: Install the base branch's development dependencies
+        if: ${{ !cancelled() }}
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Check the imports of the node code
+        if: ${{ !cancelled() }}
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        # The script and the check it runs come from the base branch checked out above. A base
+        # branch from before the check has neither, and then this step passes with a notice.
+        run: |
+          if [ -f .github/scripts/node-imports.sh ]; then
+            bash .github/scripts/node-imports.sh "$HEAD_SHA"
+          else
+            echo "::notice::This branch has no .github/scripts/node-imports.sh, so the imports of the code under nodes/ and credentials/ are not checked here. The test run of the pull request checks them."
+          fi

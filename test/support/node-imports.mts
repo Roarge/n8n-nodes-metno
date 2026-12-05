@@ -1,7 +1,9 @@
 // Test support only. Reads the code under nodes/ and credentials/ with the TypeScript compiler and
-// lists the places where it names a module that the node may not load, and a few uses of require
-// and module. test/support/node-imports.test.mts runs it over this tree, so npm run check fails on
-// such a place. The files are read as text and none of them is loaded.
+// lists the places where it names a module that the node may not load, and a few names that the
+// node has no use for. The files are read as text and none of them is loaded. There are two
+// callers: test/support/node-imports.test.mts runs the check over this tree in every test run, and
+// .github/scripts/node-imports.sh runs it through node-imports-cli.mts over the files of a pull
+// request, with the copy of the base branch.
 //
 // The check has two parts of different strength.
 //
@@ -16,12 +18,15 @@
 //   name, or the first two when the name starts with @.
 // Every other name is refused, among them development dependencies, node: and other built-in
 // modules, absolute paths, names starting with #, and addresses such as file: or data:. A dynamic
-// import, with or without a phase such as import.defer(...), is refused whatever it names.
+// import, with or without a phase such as import.defer(...), is refused whatever it names. So is
+// import.meta in any form: the package is built as CommonJS, and under Vitest
+// import.meta.glob(...) loads modules.
 //
 // The rest is hygiene in a few plain forms: the name require used as a value, a property named
-// require read from an object (x.require, x['require'], const { require } = x), and the name module
-// used as a value. Code that runs in the test process has other ways to reach the module loader,
-// and this part does not look for them.
+// require read from an object (x.require, x['require'], const { require } = x), the name module
+// used as a value, and names starting with __vite or __vitest used as values, which the module
+// runner of Vitest puts in scope. Code that runs in the test process has other ways to reach the
+// module loader, and this part does not look for them.
 
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, posix, relative } from 'node:path';
@@ -84,6 +89,7 @@ function isDynamicImport(callee: ts.Expression): boolean {
 }
 
 const requireProperty = 'reading a property named require is not accepted, as require can load any module';
+const viteName = /^__vite/;
 
 /** The places in <text>, the source of the file <file>, that the check refuses. */
 export function sourceImportProblems(file: string, text: string, packages: ReadonlySet<string>): ImportProblem[] {
@@ -128,6 +134,20 @@ export function sourceImportProblems(file: string, text: string, packages: Reado
 			report(node, 'require', 'the name require is not accepted as a value, as it can load any module');
 		} else if (ts.isIdentifier(node) && node.text === 'module' && isValueReference(node)) {
 			report(node, 'module', 'the name module is not accepted as a value, as it gives access to require');
+		} else if (ts.isIdentifier(node) && viteName.test(node.text) && isValueReference(node)) {
+			report(node, node.text, 'names starting with __vite or __vitest belong to the module runner of Vitest');
+		} else if (
+			ts.isMetaProperty(node) &&
+			node.keywordToken === ts.SyntaxKind.ImportKeyword &&
+			node.name.text === 'meta'
+		) {
+			const parent = node.parent;
+			const read = ts.isPropertyAccessExpression(parent) && parent.expression === node ? `.${parent.name.text}` : '';
+			report(
+				node,
+				`import.meta${read}`,
+				'import.meta is not accepted, as the package is built as CommonJS and under Vitest import.meta.glob loads modules',
+			);
 		}
 		ts.forEachChild(node, visit);
 	};
@@ -138,6 +158,20 @@ export function sourceImportProblems(file: string, text: string, packages: Reado
 // Script and TypeScript files in any letter case. The pull request check accepts only .ts files
 // under nodes/ and credentials/, and the others are read here as well.
 const codeFile = /\.(c|m)?(j|t)sx?$/i;
+
+// Control characters, and the line and paragraph separators, written as \u escapes.
+const unprintable = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g;
+function printable(text: string): string {
+	return text.replace(unprintable, (character) => `\\u${character.charCodeAt(0).toString(16).padStart(4, '0')}`);
+}
+
+/**
+ * A problem on one line, as file:line: name: problem. The file and the module name come from the
+ * code read, so control characters in them are escaped.
+ */
+export function formatProblem(problem: ImportProblem): string {
+	return `${printable(problem.file)}:${problem.line}: ${printable(problem.name)}: ${problem.problem}`;
+}
 
 /**
  * Reads every code file under nodes/ and credentials/ of the tree at <root>, with the packages

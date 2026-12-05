@@ -45,11 +45,12 @@
 #     branch name, a path through a folder named node_modules, an npm-shrinkwrap.json, a .tgz or
 #     .tar archive, or a file under nodes/ or credentials/ other than .ts, .json, .svg and .png.
 #     test-paths.sh in this folder holds these path checks.
-# The code under nodes/ and credentials/ is not read here. test/support/node-imports.test.mts,
-# which this script protects, reads it with the TypeScript compiler in every test run.
+# The code under nodes/ and credentials/ is not read here. node-imports.sh in this folder checks
+# its imports, in a step of its own in guard.yml, and test/support/node-imports.test.mts runs the
+# same check in every test run.
 #
-# pr-guard-test.sh tests the text checks and the path checks, and runs this script on commits of
-# a temporary repository.
+# pr-guard-test.sh tests the text checks and the path checks, and runs this script and
+# node-imports.sh on commits of a temporary repository.
 set -euo pipefail
 
 # shellcheck source=test-markers.sh

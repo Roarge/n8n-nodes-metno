@@ -2,13 +2,14 @@
 // nodes/ and credentials/ of this tree. The last case makes npm run check fail when that code names
 // a module it may not load, or uses require or module in one of the plain forms the check reads.
 // This file reads that code as text and imports none of it.
+import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
-import { checkTree, sourceImportProblems } from './node-imports.mts';
+import { checkTree, formatProblem, sourceImportProblems } from './node-imports.mts';
 
 const repositoryRoot = fileURLToPath(new URL('../../', import.meta.url));
 const packages = new Set(['n8n-workflow']);
@@ -59,7 +60,7 @@ describe('the import check', () => {
 			'export const d7 = { require: true, import: false };',
 			'export const d8 = settings.import && options.required && options.module;',
 			"export const d9 = { module: 'Forecast', require: false };",
-			'export const here = import.meta.url;',
+			'export const d10 = settings.__vite_cache;',
 		];
 		for (const text of accepted) expect(refused(credentials, text), text).toEqual([]);
 	});
@@ -184,6 +185,38 @@ describe('the import check', () => {
 		];
 		for (const [text, names] of cases) expect(refused(credentials, text), text).toEqual(names);
 	});
+
+	it('refuses import.meta in any form', () => {
+		const cases: [string, string[]][] = [
+			[
+				"// @ts-expect-error import.meta.glob comes from Vite\nvoid import.meta.glob('../test/**', { eager: true });",
+				['import.meta.glob'],
+			],
+			["void import.meta.glob('../lib/*.mts');", ['import.meta.glob']],
+			['export const here = import.meta.url;', ['import.meta.url']],
+			['const meta = import.meta;', ['import.meta']],
+			["void import.meta['glob']('../lib/*.mts');", ['import.meta']],
+		];
+		for (const [text, names] of cases) expect(refused(credentials, text), text).toEqual(names);
+	});
+
+	it('refuses names that start with __vite or __vitest used as values', () => {
+		const cases: [string, string[]][] = [
+			[
+				"declare const __vite_ssr_dynamic_import__: (id: string) => Promise<unknown>;\nvoid __vite_ssr_dynamic_import__('../lib/marker.mts');",
+				['__vite_ssr_dynamic_import__'],
+			],
+			["void __vite_ssr_import__('../lib/lift');", ['__vite_ssr_import__']],
+			['const mocker = __vitest_mocker__;', ['__vitest_mocker__']],
+		];
+		for (const [text, names] of cases) expect(refused(credentials, text), text).toEqual(names);
+	});
+
+	it('writes a problem on one line, with control characters in the file and module names escaped', () => {
+		expect(
+			formatProblem({ file: 'credentials/a\nb.ts', line: 2, name: 'x\r\n::warning::y\u2028', problem: 'p' }),
+		).toBe('credentials/a\\u000ab.ts:2: x\\u000d\\u000a::warning::y\\u2028: p');
+	});
 });
 
 describe('the import check over a tree', () => {
@@ -223,6 +256,41 @@ describe('the import check over a tree', () => {
 	});
 });
 
+describe('the command-line entry', () => {
+	const entry = fileURLToPath(new URL('./node-imports-cli.mts', import.meta.url));
+	const run = (folder: string) =>
+		spawnSync(process.execPath, ['--disable-warning=ExperimentalWarning', entry, folder], { encoding: 'utf8' });
+
+	it('prints one line for each problem and exits with 0, 1 or 2', () => {
+		const root = mkdtempSync(join(tmpdir(), 'node-imports-cli-'));
+		try {
+			writeFileSync(join(root, 'package.json'), JSON.stringify({ peerDependencies: { 'n8n-workflow': '*' } }));
+			mkdirSync(join(root, 'credentials'));
+			writeFileSync(join(root, 'credentials/contact.ts'), "import 'n8n-workflow';\n");
+			const accepted = run(root);
+			expect([accepted.status, accepted.stdout]).toEqual([0, '']);
+
+			writeFileSync(join(root, 'credentials/contact.ts'), "import 'n8n-workflow';\nimport '../lib/lift';\nvoid import.meta.url;\n");
+			const refusedRun = run(root);
+			expect([refusedRun.status, refusedRun.stdout.split('\n')]).toEqual([
+				1,
+				[
+					'credentials/contact.ts:2: ../lib/lift: a relative module name leads to a file in nodes/ or credentials/, or to package.json at the top',
+					expect.stringMatching(/^credentials\/contact\.ts:3: import\.meta\.url: /),
+					'',
+				],
+			]);
+
+			rmSync(join(root, 'package.json'));
+			const broken = run(root);
+			expect([broken.status, broken.stdout]).toEqual([2, '']);
+			expect(broken.stderr).toContain('package.json');
+		} finally {
+			rmSync(root, { recursive: true, force: true });
+		}
+	});
+});
+
 describe('the code under nodes/ and credentials/', () => {
 	it('names only modules it may load', () => {
 		const { files, problems } = checkTree(repositoryRoot);
@@ -235,6 +303,6 @@ describe('the code under nodes/ and credentials/', () => {
 		);
 		expect(listed.length).toBeGreaterThan(0);
 		expect(files).toEqual(expect.arrayContaining(listed));
-		expect(problems.map(({ file, line, name, problem }) => `${file}:${line}: ${name}: ${problem}`)).toEqual([]);
+		expect(problems.map(formatProblem)).toEqual([]);
 	});
 });
