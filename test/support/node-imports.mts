@@ -7,9 +7,10 @@
 //
 // The check has two parts of different strength.
 //
-// The rule is an allow-list for every place where TypeScript reads a module name: import
-// declarations (import type included), export declarations with a module name, import types
-// (import('x') in a type), import x = require('x') and dynamic imports. A module name is accepted
+// The rule is an allow-list for the module names in these places: import declarations (import type
+// included), export declarations with a module name, import types (import('x') in a type),
+// import x = require('x') and dynamic imports. Triple-slash reference directives and
+// declare module 'x' blocks are not read, as they load nothing when the code runs. A module name is accepted
 // when it is a plain string, written with letters, digits and @ . _ / - only, and either
 // - relative (starting with ./ or ../, or exactly . or ..) and, joined to the folder of the file,
 //   leads into nodes/ or credentials/ or to package.json at the top, or
@@ -22,10 +23,12 @@
 // import.meta in any form: the package is built as CommonJS, and under Vitest
 // import.meta.glob(...) loads modules.
 //
-// The rest is hygiene in a few plain forms: the name require used as a value, a property named
-// require read from an object (x.require, x['require'], const { require } = x), the name module
-// used as a value, and names starting with __vite or __vitest used as values, which the module
-// runner of Vitest puts in scope. Code that runs in the test process has other ways to reach the
+// The rest is hygiene in a few plain forms: the names require and module used as values where no
+// declaration in the file that exists when the code runs gives them (a parameter, a variable, a
+// destructured name, a function, a class or an import of that name in an enclosing scope), a
+// property named require read from an object (x.require, x['require'], const { require } = x), and
+// names starting with __vite or __vitest used as values, which the module runner of Vitest puts in
+// scope. Code that runs in the test process has other ways to reach the
 // module loader, and this part does not look for them.
 
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
@@ -88,13 +91,68 @@ function isDynamicImport(callee: ts.Expression): boolean {
 	);
 }
 
+// A type checker for <source> alone, with no library and no other file. It is used only to find
+// which declaration a name refers to.
+function checkerFor(source: ts.SourceFile): ts.TypeChecker {
+	const host: ts.CompilerHost = {
+		getSourceFile: (name) => (name === source.fileName ? source : undefined),
+		getDefaultLibFileName: () => '/lib.d.ts',
+		writeFile: () => undefined,
+		getCurrentDirectory: () => '/',
+		getCanonicalFileName: (name) => name,
+		useCaseSensitiveFileNames: () => true,
+		getNewLine: () => '\n',
+		fileExists: (name) => name === source.fileName,
+		readFile: () => undefined,
+	};
+	return ts.createProgram([source.fileName], { noLib: true, noResolve: true, types: [] }, host).getTypeChecker();
+}
+
+// Whether <node> lies in a declaration marked with declare, which gives a name no value when the
+// code runs.
+function isAmbient(node: ts.Node): boolean {
+	for (let current: ts.Node | undefined = node; current !== undefined; current = current.parent) {
+		if (ts.canHaveModifiers(current) && ts.getModifiers(current)?.some((m) => m.kind === ts.SyntaxKind.DeclareKeyword)) {
+			return true;
+		}
+	}
+	return false;
+}
+
+// Whether <declaration> gives its name a value when the code runs: not under declare, not an import
+// of types only, and not a function without a body.
+function existsAtRunTime(declaration: ts.Declaration): boolean {
+	if (isAmbient(declaration)) return false;
+	if (ts.isFunctionDeclaration(declaration) && declaration.body === undefined) return false;
+	if (ts.isImportClause(declaration) || ts.isImportEqualsDeclaration(declaration)) return !declaration.isTypeOnly;
+	if (ts.isNamespaceImport(declaration)) return !declaration.parent.isTypeOnly;
+	if (ts.isImportSpecifier(declaration)) return !declaration.isTypeOnly && !declaration.parent.parent.isTypeOnly;
+	return true;
+}
+
 const requireProperty = 'reading a property named require is not accepted, as require can load any module';
 const viteName = /^__vite/;
 
 /** The places in <text>, the source of the file <file>, that the check refuses. */
 export function sourceImportProblems(file: string, text: string, packages: ReadonlySet<string>): ImportProblem[] {
-	const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+	// The file name given to the compiler is fixed, so that the checker below finds the file under it.
+	const source = ts.createSourceFile('/source.ts', text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
 	const problems: ImportProblem[] = [];
+	let checker: ts.TypeChecker | undefined;
+	// Whether the name <node> stands for refers to a declaration in this file that exists when the
+	// code runs, such as a parameter, a variable, a destructured name, a function, a class or an import.
+	const declaredHere = (node: ts.Identifier): boolean => {
+		checker ??= checkerFor(source);
+		const parent = node.parent;
+		const symbol = ts.isShorthandPropertyAssignment(parent)
+			? checker.getShorthandAssignmentValueSymbol(parent)
+			: ts.isExportSpecifier(parent)
+				? checker.getExportSpecifierLocalTargetSymbol(parent)
+				: checker.getSymbolAtLocation(node);
+		return (symbol?.declarations ?? []).some(
+			(declaration) => declaration.getSourceFile() === source && existsAtRunTime(declaration),
+		);
+	};
 	const report = (node: ts.Node, name: string, problem: string): void => {
 		const { line } = source.getLineAndCharacterOfPosition(node.getStart(source));
 		problems.push({ file, line: line + 1, name, problem });
@@ -130,9 +188,9 @@ export function sourceImportProblems(file: string, text: string, packages: Reado
 			if ((ts.isIdentifier(key) || ts.isStringLiteralLike(key)) && key.text === 'require') {
 				report(node, node.getText(source), requireProperty);
 			}
-		} else if (ts.isIdentifier(node) && node.text === 'require' && isValueReference(node)) {
+		} else if (ts.isIdentifier(node) && node.text === 'require' && isValueReference(node) && !declaredHere(node)) {
 			report(node, 'require', 'the name require is not accepted as a value, as it can load any module');
-		} else if (ts.isIdentifier(node) && node.text === 'module' && isValueReference(node)) {
+		} else if (ts.isIdentifier(node) && node.text === 'module' && isValueReference(node) && !declaredHere(node)) {
 			report(node, 'module', 'the name module is not accepted as a value, as it gives access to require');
 		} else if (ts.isIdentifier(node) && viteName.test(node.text) && isValueReference(node)) {
 			report(node, node.text, 'names starting with __vite or __vitest belong to the module runner of Vitest');
@@ -159,18 +217,19 @@ export function sourceImportProblems(file: string, text: string, packages: Reado
 // under nodes/ and credentials/, and the others are read here as well.
 const codeFile = /\.(c|m)?(j|t)sx?$/i;
 
-// Control characters, and the line and paragraph separators, written as \u escapes.
+// Control characters, and the line and paragraph separators, written as \u escapes, so that text
+// taken from the code read stays on one line.
 const unprintable = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g;
-function printable(text: string): string {
+export function printable(text: string): string {
 	return text.replace(unprintable, (character) => `\\u${character.charCodeAt(0).toString(16).padStart(4, '0')}`);
 }
 
 /**
  * A problem on one line, as file:line: name: problem. The file and the module name come from the
- * code read, so control characters in them are escaped.
+ * code read, so control characters in the line are escaped.
  */
 export function formatProblem(problem: ImportProblem): string {
-	return `${printable(problem.file)}:${problem.line}: ${printable(problem.name)}: ${problem.problem}`;
+	return printable(`${problem.file}:${problem.line}: ${problem.name}: ${problem.problem}`);
 }
 
 /**

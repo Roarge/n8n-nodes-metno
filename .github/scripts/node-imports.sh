@@ -17,7 +17,9 @@
 #
 # Prints an ::error:: line for each problem, with the file, the line and the module name, and exits
 # with 1 when there is one. When the checkout has no node-imports-cli.mts, as on a base branch from
-# before the check, it prints a notice and exits with 0.
+# before the check, it prints a notice and exits with 0. Names from the pull request are printed
+# only on one line each: fail below replaces line breaks, node-imports-cli.mts escapes control
+# characters, and messages of other commands that would quote a name are replaced by fixed text.
 set -euo pipefail
 
 if [ "$#" -ne 1 ]; then
@@ -70,10 +72,16 @@ while IFS= read -r -d '' entry; do
 			continue
 			;;
 	esac
-	case "$path" in
-		*/*) mkdir -p "$work/tree/${path%/*}" ;;
-	esac
-	git cat-file blob "$id" >"$work/tree/$path"
+	# The messages of mkdir and of the shell would quote the path, line breaks included, so they are
+	# not shown, and a fixed message stands for them.
+	if ! {
+		case "$path" in
+			*/*) mkdir -p "$work/tree/${path%/*}" ;;
+		esac
+		git cat-file blob "$id" >"$work/tree/$path"
+	} 2>/dev/null; then
+		fail "$path: the file could not be written to the temporary folder."
+	fi
 done <"$work/entries"
 
 status=0

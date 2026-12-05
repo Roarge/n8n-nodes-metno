@@ -3,8 +3,9 @@ name: Guard
 # Why pull_request_target:
 # A pull request from a fork triggers "pull_request" with the workflow files and scripts of the
 # pull request itself. The author could then edit this workflow or its script and make the
-# guard pass. "pull_request_target" always runs the workflow file and the script as they are
-# on the base branch, so a pull request cannot change the rules it is checked against.
+# guard pass. "pull_request_target" runs this workflow file from the base repository, and the
+# job below checks out the scripts and the checks from the base branch the pull request is opened
+# against. The rules therefore come from that branch, and the pull request cannot change them.
 #
 # Why no pull request code runs:
 # "pull_request_target" runs with the base repository's token, so running code from the pull

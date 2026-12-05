@@ -169,6 +169,31 @@ describe('the import check', () => {
 		for (const text of cases) expect(refused(credentials, text), text).toEqual(['require']);
 	});
 
+	it('accepts require and module where the file declares them, as a parameter, a variable or a destructured name', () => {
+		const accepted = [
+			'export function f(module: string) { return module.length; }',
+			"export function g() { const module = 'Forecast'; return module.length; }",
+			'export function h(settings: { module: string }) { const { module } = settings; return module.length; }',
+			'export function k(require: boolean) { return require ? 1 : 0; }',
+			"import module from './module';\nexport const m = module;",
+			'export class C { run(module: string) { return { module }; } }',
+		];
+		for (const text of accepted) expect(refused(credentials, text), text).toEqual([]);
+	});
+
+	it('refuses require and module where no declaration in the file that exists at run time gives the name', () => {
+		const cases: [string, string[]][] = [
+			['export function f(module: string) { return module; }\nexport const m = module;', ['module']],
+			["declare const require: (id: string) => unknown;\nrequire('../lib/lift');", ['require']],
+			["declare function require(id: string): unknown;\nrequire('../lib/lift');", ['require']],
+			["declare global { var require: (id: string) => unknown; }\nrequire('../lib/lift');", ['require']],
+			["import type module from './module';\nexport const m = module;", ['module']],
+			['export const loaders = { module };', ['module']],
+			['export { module };', ['module']],
+		];
+		for (const [text, names] of cases) expect(refused(credentials, text), text).toEqual(names);
+	});
+
 	it('refuses a property named require read from any object, and the name module used as a value', () => {
 		const cases: [string, string[]][] = [
 			["module.require('../lib/lift');", ['module.require', 'module']],
@@ -282,9 +307,15 @@ describe('the command-line entry', () => {
 			]);
 
 			rmSync(join(root, 'package.json'));
+			const missing = run(root);
+			expect([missing.status, missing.stdout]).toEqual([2, '']);
+			expect(missing.stderr).toContain('package.json');
+
+			// The error text quotes the file, and its line break is escaped.
+			writeFileSync(join(root, 'package.json'), 'x\n::notice::hi');
 			const broken = run(root);
 			expect([broken.status, broken.stdout]).toEqual([2, '']);
-			expect(broken.stderr).toContain('package.json');
+			expect(broken.stderr.trimEnd().split('\n')).toEqual([expect.stringMatching(/^The import check could not run: .*\\u000a::notice::hi/)]);
 		} finally {
 			rmSync(root, { recursive: true, force: true });
 		}

@@ -237,9 +237,19 @@ expect_imports() {
 		*) actual="stopped with exit code $status" ;;
 	esac
 	for text in "$@"; do
-		if ! grep -qF -- "$text" <<<"$output"; then
-			actual="$actual, without \"$text\""
-		fi
+		case "$text" in
+			'!'*)
+				# A text starting with ! must not start any line of the output.
+				if grep -q -- "^${text#!}" <<<"$output"; then
+					actual="$actual, with a line starting \"${text#!}\""
+				fi
+				;;
+			*)
+				if ! grep -qF -- "$text" <<<"$output"; then
+					actual="$actual, without \"$text\""
+				fi
+				;;
+		esac
 	done
 	total=$((total + 1))
 	if [ "$actual" = "$expected" ]; then
@@ -370,6 +380,21 @@ put package.json '{ "name": "sample",'
 expect_imports "$imports" refused 'a package.json that is not valid JSON' "$(commit 'Broken package.json')" \
 	'::error::the import check did not run to the end (exit code 2)'
 
+git -C "$repo" checkout -q --detach "$base"
+printf 'x\n::notice::from the error text\n' >"$repo/package.json"
+expect_imports "$imports" refused 'a package.json whose error text would hold a line break' "$(commit 'Error text')" \
+	'::error::the import check did not run to the end (exit code 2)' '!::notice::from the error text'
+
+# A file name too long for the file system cannot be written to the temporary folder.
+# The commit is made from an index of its own, as the work tree cannot hold the file.
+long="credentials/$(printf 'a%.0s' {1..300})"$'\n'"::warning::long.ts"
+GIT_INDEX_FILE="$sandbox/long-index" git -C "$repo" read-tree "$base"
+GIT_INDEX_FILE="$sandbox/long-index" git -C "$repo" update-index --add --cacheinfo \
+	"100644,$(git -C "$repo" hash-object -w --stdin <<<"import '../lib/lift';"),$long"
+long_tree=$(GIT_INDEX_FILE="$sandbox/long-index" git -C "$repo" write-tree)
+expect_imports "$imports" refused 'a file name that cannot be written' "$(git -C "$repo" commit-tree -p "$base" -m 'Long name' "$long_tree")" \
+	'the file could not be written to the temporary folder' '!::warning::long.ts'
+
 # A base branch from before the check has no node-imports-cli.mts next to the script.
 mkdir -p "$sandbox/old/.github/scripts"
 cp "$imports" "$sandbox/old/.github/scripts/node-imports.sh"
@@ -398,6 +423,36 @@ expect_guard refused 'protected names in another letter case' "$(commit 'Letter 
 git -C "$repo" checkout -q --detach "$base"
 put package.json '{ "name": "sample", "n8n": { "nodes": [] }, "scripts": { "test": "vitest run" }, "devDependencies": { "vitest": "5.1.2" }, "overrides": { "quickpickle": "file:vendor/quickpickle.tgz" } }'
 expect_guard refused 'an overrides section in package.json' "$(commit 'Overrides')" '::error::package.json:'
+
+git -C "$repo" checkout -q --detach "$base"
+put package.json '{ "name": "sample", "n8n": { "nodes": [] }, "scripts": { "test": "vitest run" }, "devDependencies": { "vitest": "5.1.2" }, "peerDependencies": { "quickpickle": "*" } }'
+head=$(commit 'Peer dependency')
+expect_guard refused 'a peer dependency added to package.json' "$head" '::error::package.json: the scripts,'
+# Without a working jq the guard cannot compare package.json, so it stops without a verdict. A jq
+# that fails stands here for a missing one as well.
+mkdir -p "$sandbox/failing-jq"
+printf '#!/bin/sh\nexit 127\n' >"$sandbox/failing-jq/jq"
+chmod +x "$sandbox/failing-jq/jq"
+PATH="$sandbox/failing-jq:$PATH" expect_guard 'stopped with exit code 2' 'a peer dependency added to package.json, with a jq that fails' "$head" \
+	'::error::jq is needed'
+
+git -C "$repo" checkout -q --detach "$base"
+put package.json '{ "name": "sample",'
+expect_guard refused 'a package.json that is not valid JSON' "$(commit 'Invalid package.json')" \
+	'::error::package.json: the file at the head of the pull request is missing or is not valid JSON.'
+
+git -C "$repo" checkout -q --detach "$base"
+git -C "$repo" rm -q package.json
+expect_guard refused 'package.json deleted' "$(commit 'No package.json')" \
+	'::error::package.json: the file at the head of the pull request is missing or is not valid JSON.'
+
+git -C "$repo" checkout -q --detach "$base"
+put package.json '{ "name": "n8n-workflow", "exports": { "./zz": "./lib/zz.ts" }, "n8n": { "nodes": [] }, "scripts": { "test": "vitest run" }, "devDependencies": { "vitest": "5.1.2" } }'
+expect_guard refused 'the name and an exports map changed in package.json' "$(commit 'Self-reference')" '::error::package.json: the scripts,'
+
+git -C "$repo" checkout -q --detach "$base"
+put package.json '{ "name": "sample", "version": "0.2.0", "files": ["dist"], "n8n": { "nodes": ["dist/y.js"], "credentials": ["dist/c.js"] }, "scripts": { "test": "vitest run" }, "devDependencies": { "vitest": "5.1.2" } }'
+expect_guard passed 'a version, a files list and the n8n lists changed in package.json' "$(commit 'Version')"
 
 # A git command that fails stops the guard, so it does not pass. Here the head commit names a tree
 # whose object is missing, on a branch that gives no issue key, and git diff cannot list the

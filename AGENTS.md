@@ -62,7 +62,7 @@ An automatic check rejects a pull request that changes any of these protected pa
 - under `nodes/` and `credentials/`, any file other than `.ts`, `.json`, `.svg` and `.png`
 - any path through a folder named `node_modules`, an `npm-shrinkwrap.json` in any folder, and `.tgz` and `.tar` archives
 - in any folder, a file or folder that coding agents or editors read as instructions or settings, such as a second `AGENTS.md`, an `.mcp.json`, or anything under `.vscode/` or `.devcontainer/` (`.github/scripts/pr-guard.sh` has the full list of names)
-- `package-lock.json`, and the `scripts`, `dependencies`, `devDependencies`, `peerDependencies`, `optionalDependencies`, `overrides`, `bundledDependencies`, `bundleDependencies` and `workspaces` sections of `package.json` (other fields, such as `n8n`, may change)
+- `package-lock.json`, and the `scripts`, `dependencies`, `devDependencies`, `peerDependencies`, `optionalDependencies`, `overrides`, `bundledDependencies`, `bundleDependencies`, `workspaces`, `name`, `exports`, `imports`, `main`, `module`, `type` and `browser` fields of `package.json` (other fields, such as `version`, `files` and `n8n`, may change)
 - a symbolic link or a gitlink (submodule entry), in any folder
 
 The check compares these names in any letter case. It also rejects a pull request that edits acceptance tests, deletes or renames a test file, marks a test as skipped, focused, todo or expected to fail, or makes it conditional with `.skipIf` or `.runIf`, or comes from a branch under `issue/` without an issue key. If you need a protected file changed, say so in your hand-over summary.
@@ -80,7 +80,7 @@ The run also reads every code file under `nodes/` and `credentials/` with the Ty
 - a relative path that leads to a file in `nodes/` or `credentials/`, or to `package.json` at the top
 - a package listed under `dependencies` or `peerDependencies` in `package.json` (at present only `n8n-workflow`), or a path inside it with no `.` or `..` part
 
-Module names are written with letters, digits and `@ . _ / -`. A dynamic `import(` fails the run whatever it names, and so does `import.meta` in any form, as the package is built as CommonJS. The name `require` used as a value fails the run too, as do a property named `require` read from an object (`x.require`, `x['require']` or `const { require } = x`), the name `module` used as a value, and names starting with `__vite` or `__vitest` used as values. Development dependencies and built-in modules such as `node:https` are not accepted. Code that the node and the credentials share belongs under `nodes/` or `credentials/`.
+Module names are written with letters, digits and `@ . _ / -`. A dynamic `import(` fails the run whatever it names, and so does `import.meta` in any form, as the package is built as CommonJS. The names `require` and `module` used as values fail the run too, unless the file declares them, for example as a parameter or a variable. So do a property named `require` read from an object (`x.require`, `x['require']` or `const { require } = x`) and names starting with `__vite` or `__vitest` used as values. Development dependencies and built-in modules such as `node:https` are not accepted. Code that the node and the credentials share belongs under `nodes/` or `credentials/`.
 
 Test files use the `.mts` extension because the n8n linter checks every `.ts` file as shipped node code and rejects import statements of test packages such as `vitest` there. In tests, import TypeScript files with their extension, for example `'../nodes/<Name>/<Name>.node.ts'`.
 

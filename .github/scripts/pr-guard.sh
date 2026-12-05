@@ -6,7 +6,9 @@
 #
 # The script reads git objects only (diffs, trees and file contents). It never checks out,
 # builds, installs or runs anything from the pull request. Both commits and the tags
-# tests/<issue-key>/v<n> must already be present in the local repository. It needs jq.
+# tests/<issue-key>/v<n> must already be present in the local repository. It needs jq to compare
+# package.json. When jq is missing or does not run, or cannot read package.json at the merge base,
+# the script stops with an error and exit code 2, so it gives no verdict.
 #
 # An issue key is capital letters and digits, a hyphen and a number, such as ROA-12. Paths are
 # compared with the names below in lower case.
@@ -29,8 +31,9 @@
 #     or settings: AGENTS.md, CLAUDE.md, GEMINI.md, .cursorrules, .mcp.json and the like, or
 #     anything under .claude/, .cursor/, .codex/, .vscode/ or .devcontainer/
 #   - changes the scripts, dependencies, devDependencies, peerDependencies,
-#     optionalDependencies, overrides, bundledDependencies, bundleDependencies or workspaces
-#     of package.json
+#     optionalDependencies, overrides, bundledDependencies, bundleDependencies, workspaces, name,
+#     exports, imports, main, module, type or browser fields of package.json, or deletes
+#     package.json or leaves it not valid JSON
 #   - comes from a branch under issue/ whose name does not start with an issue key and a slug
 #   - leaves test/acceptance/<issue-key>/ different from the newest tag tests/<issue-key>/v<n>,
 #     for the issue key in the branch name issue/<issue-key>-<slug> and for every other
@@ -66,6 +69,13 @@ fi
 base_sha=$1
 head_sha=$2
 branch=$3
+
+# Stops before any check when jq does not run, so that the package.json comparison below cannot
+# pass for lack of it.
+if ! jq -n 'true' >/dev/null 2>&1; then
+	echo "::error::jq is needed to compare package.json and did not run. The pull request was not checked."
+	exit 2
+fi
 
 failures=0
 fail() {
@@ -106,12 +116,15 @@ tree_id() {
 	git rev-parse --verify --quiet "$1:$2" || echo none
 }
 
-# The package.json sections that decide what the checks run and what gets installed.
+# The package.json fields that decide what the checks run, what gets installed and what a module
+# name such as n8n-workflow/x leads to, as sorted JSON. Returns 1 when package.json at <commit> is
+# missing or jq cannot read it.
 package_sections() {
-	git show "$1:package.json" 2>/dev/null |
-		jq -S '{scripts, dependencies, devDependencies, peerDependencies, optionalDependencies,
-			overrides, bundledDependencies, bundleDependencies, workspaces}' 2>/dev/null ||
-		echo "package.json missing or not valid JSON"
+	local text
+	text=$(git show "$1:package.json" 2>/dev/null) || return 1
+	jq -S '{scripts, dependencies, devDependencies, peerDependencies, optionalDependencies,
+		overrides, bundledDependencies, bundleDependencies, workspaces, name, exports, imports, main,
+		module, type, browser}' <<<"$text" 2>/dev/null || return 1
 }
 
 touched_keys=()
@@ -215,9 +228,16 @@ while IFS= read -r -d '' entry && IFS= read -r -d '' path; do
 	fi
 done <"$diff_file"
 
-if [ "$package_json_changed" = true ] &&
-	[ "$(package_sections "$merge_base")" != "$(package_sections "$head_sha")" ]; then
-	fail "package.json: the scripts, dependencies, devDependencies, peerDependencies, optionalDependencies, overrides, bundledDependencies, bundleDependencies and workspaces sections are protected and are not changed in pull requests."
+if [ "$package_json_changed" = true ]; then
+	if ! base_sections=$(package_sections "$merge_base"); then
+		echo "::error::package.json at the merge base could not be read with jq. The pull request was not checked."
+		exit 2
+	fi
+	if ! head_sections=$(package_sections "$head_sha"); then
+		fail "package.json: the file at the head of the pull request is missing or is not valid JSON."
+	elif [ "$base_sections" != "$head_sections" ]; then
+		fail "package.json: the scripts, dependencies, devDependencies, peerDependencies, optionalDependencies, overrides, bundledDependencies, bundleDependencies, workspaces, name, exports, imports, main, module, type and browser fields are protected and are not changed in pull requests."
+	fi
 fi
 
 # Keys to compare with their agreed tag: the key from the branch name, plus every acceptance
