@@ -38,16 +38,16 @@
 #     fails, and directory names are compared with tag names as fixed text.
 #   - changes an acceptance directory for which no tests/<issue-key>/v<n> tag exists
 #   - deletes or renames a test file
-#   - marks a test as skipped, focused, pending or expected to fail
-#   - adds or changes a .ts file under nodes/ or credentials/ that holds a dynamic import(, the
-#     name require, a \u escape, or an import or export statement whose module name is not made
-#     of letters, digits and @ . _ / - or names a file outside nodes/ and credentials/
-#     (package.json at the top excepted). test-markers.sh in this folder holds the text checks.
+#   - marks a test as skipped, focused, pending or expected to fail. test-markers.sh in this
+#     folder holds these text checks.
 #   - adds, changes or deletes anything under features/, a feature or step file (*.feature,
 #     *.feature.md, *.steps.*) outside test/acceptance/<issue-key>/ for the issue key in the
 #     branch name, a path through a folder named node_modules, an npm-shrinkwrap.json, a .tgz or
 #     .tar archive, or a file under nodes/ or credentials/ other than .ts, .json, .svg and .png.
 #     test-paths.sh in this folder holds these path checks.
+# The code under nodes/ and credentials/ is not read here. test/support/node-imports.test.mts,
+# which this script protects, reads it with the TypeScript compiler in every test run.
+#
 # pr-guard-test.sh tests the text checks and the path checks, and runs this script on commits of
 # a temporary repository.
 set -euo pipefail
@@ -77,6 +77,13 @@ fail() {
 }
 
 merge_base=$(git merge-base "$base_sha" "$head_sha")
+
+# The changed paths and the agreed tags are read into a file and a variable first, so that a
+# failing git command stops this script instead of leaving a loop below with nothing to read.
+diff_file=$(mktemp)
+trap 'rm -f "$diff_file"' EXIT
+git diff --no-renames --raw -z "$merge_base" "$head_sha" >"$diff_file"
+agreed_tags=$(git tag --list --sort=-version:refname 'tests/*')
 
 # The issue key from a branch named issue/<issue-key>-<slug>, or empty.
 branch_key=''
@@ -205,27 +212,7 @@ while IFS= read -r -d '' entry && IFS= read -r -d '' path; do
 				;;
 		esac
 	fi
-
-	if [ "$status" != "D" ]; then
-		case "$lower" in
-			nodes/*.ts | credentials/*.ts)
-				content=$(git show "$head_sha:$path")
-				if code_has_dynamic_import "$content"; then
-					fail "$path: a dynamic import( is not accepted in the code under nodes/ and credentials/. Import the module with a static import statement at the top of the file."
-				fi
-				if code_has_require "$content"; then
-					fail "$path: the name require is not accepted in the code under nodes/ and credentials/, in code, comments or strings. Use an import statement at the top of the file."
-				fi
-				if code_has_unicode_escape "$content"; then
-					fail "$path: a \\u escape is not accepted in the code under nodes/ and credentials/. Write the character itself."
-				fi
-				while IFS= read -r name; do
-					fail "$path: the module name '$name' after import or from is not accepted. In the code under nodes/ and credentials/ a module name is a package name or a path to a file under nodes/ or credentials/, written with letters, digits and @ . _ / -, and a quoted phrase after the word from in a message is read the same way. Code that the node and the credentials share belongs under nodes/ or credentials/."
-				done < <(code_outside_imports "$path" "$content")
-				;;
-		esac
-	fi
-done < <(git diff --no-renames --raw -z "$merge_base" "$head_sha")
+done <"$diff_file"
 
 if [ "$package_json_changed" = true ] &&
 	[ "$(package_sections "$merge_base")" != "$(package_sections "$head_sha")" ]; then
@@ -265,7 +252,7 @@ for key in "${keys[@]+"${keys[@]}"}"; do
 			newest_tag=$tag
 			break
 		fi
-	done < <(git tag --list --sort=-version:refname 'tests/*')
+	done <<<"$agreed_tags"
 	head_tree=$(tree_id "$head_sha" "$dir")
 
 	if [ -z "$newest_tag" ]; then

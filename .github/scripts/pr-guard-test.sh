@@ -16,6 +16,10 @@ source "$(dirname "${BASH_SOURCE[0]}")/test-paths.sh"
 wrong=0
 total=0
 
+# Each helper below calls a check in the form pr-guard.sh uses, under the same shell options
+# (set -euo pipefail), so that a sample cannot pass where the guard would miss: the marker checks
+# as the condition of an if, and path_problem in a command substitution assigned to a variable.
+
 # expect <refused|accepted> <code|feature> <description> <text>
 expect() {
 	local expected=$1 kind=$2 description=$3 text=$4 actual
@@ -33,56 +37,11 @@ expect() {
 	fi
 }
 
-# expect_node_code <refused|accepted> <description> <text>
-expect_node_code() {
-	local expected=$1 description=$2 text=$3 actual=accepted
-	if code_has_dynamic_import "$text"; then
-		actual=refused
-	fi
-	total=$((total + 1))
-	if [ "$actual" = "$expected" ]; then
-		echo "ok     $expected: $description"
-	else
-		echo "WRONG  $actual, should be $expected: $description"
-		wrong=$((wrong + 1))
-	fi
-}
-
-# expect_text <refused|accepted> <check> <description> <text>: <check> is a function of
-# test-markers.sh that returns 0 when it refuses the text.
-expect_text() {
-	local expected=$1 check=$2 description=$3 text=$4 actual=accepted
-	if "$check" "$text"; then
-		actual=refused
-	fi
-	total=$((total + 1))
-	if [ "$actual" = "$expected" ]; then
-		echo "ok     $expected: $description"
-	else
-		echo "WRONG  $actual, should be $expected: $description"
-		wrong=$((wrong + 1))
-	fi
-}
-
-# expect_node_imports <refused|accepted> <description> <path> <text>
-expect_node_imports() {
-	local expected=$1 description=$2 path=$3 text=$4 actual=accepted
-	if [ -n "$(code_outside_imports "$path" "$text")" ]; then
-		actual=refused
-	fi
-	total=$((total + 1))
-	if [ "$actual" = "$expected" ]; then
-		echo "ok     $expected: $description"
-	else
-		echo "WRONG  $actual, should be $expected: $description"
-		wrong=$((wrong + 1))
-	fi
-}
-
 # expect_path <refused|accepted> <description> <path> <issue-key>
 expect_path() {
-	local expected=$1 description=$2 path=$3 key=$4 actual=accepted
-	if [ -n "$(path_problem "$path" "$key")" ]; then
+	local expected=$1 description=$2 path=$3 key=$4 actual=accepted problem
+	problem=$(path_problem "$path" "$key")
+	if [ -n "$problem" ]; then
 		actual=refused
 	fi
 	total=$((total + 1))
@@ -238,80 +197,14 @@ expect_path accepted 'a codex file of the node' nodes/MetNorwayWeather/MetNorway
 expect_path accepted 'a .png icon of the node' nodes/MetNorwayWeather/metNorwayWeather.png ROA-20
 expect_path accepted 'a name holding .tar inside a word' docs/notes.tarot.md ROA-20
 
-# Dynamic imports in the code under nodes/ and credentials/.
-expect_node_code refused 'a computed name' "const runner = ['quick', 'pickle'].join(''); void import(runner).then((steps) => steps.Then('x', () => undefined, 10_000_000));"
-expect_node_code refused 'a literal name' "const module = await import('n8n-workflow');"
-expect_node_code refused 'a space before the parenthesis' 'void import (runner);'
-expect_node_code refused 'a line break before the parenthesis' $'void import\n(runner);'
-expect_node_code refused 'a block comment before the parenthesis' 'void import /* load */ (runner);'
-expect_node_code refused 'an empty block comment' 'void import/**/(runner);'
-expect_node_code refused 'a block comment holding stars' 'void import /* a * b **/ (runner);'
-expect_node_code refused 'a line comment before the parenthesis' $'void import // load\n(runner);'
-expect_node_code refused 'a no-break space before the parenthesis' $'void import\xc2\xa0(runner);'
-expect_node_code refused 'a method named import' 'loader.import(runner);'
-expect_node_code accepted 'static imports' $'import type { INodeType } from \'n8n-workflow\';\nimport { checkContact } from \'../../credentials/contact\';\nexport * from \'./transport\';'
-expect_node_code accepted 'a side-effect import followed by a call' $'import \'../\';\n(() => undefined)();'
-expect_node_code accepted 'longer names holding import' 'const important = reimport(1) + imports(2);'
-expect_node_code accepted 'import.meta' 'const here = import.meta.url;'
-
-# Imports in the code under nodes/ and credentials/ that leave those two folders.
-credentials=credentials/contact.ts
-node=nodes/MetNorwayWeather/credential.ts
-expect_node_imports refused 'a bare import of ../lib/lift' "$credentials" "import '../lib/lift';"
-expect_node_imports refused 'a bare import of ../test/helpers/lift' "$credentials" "import '../test/helpers/lift';"
-expect_node_imports refused 'import from in double quotes' "$node" 'import { lift } from "../../lib/lift";'
-expect_node_imports refused 'import type' "$credentials" "import type { Lift } from '../lib/lift';"
-expect_node_imports refused 'export * from' "$credentials" "export * from '../lib/lift';"
-expect_node_imports refused 'export { } from' "$node" "export { lift } from '../../test/helpers/lift';"
-expect_node_imports refused 'an import list over several lines' "$credentials" $'import {\n\tlift,\n\tload,\n} from \'../lib/lift\';'
-expect_node_imports refused 'a block comment before the name' "$credentials" "import /* load */ '../lib/lift';"
-expect_node_imports refused 'a line comment before the name' "$credentials" $'export * from // load\n\'../lib/lift\';'
-expect_node_imports refused 'a path through ./ and ..' "$credentials" "import './../lib/lift';"
-expect_node_imports refused 'a path above the top folder' "$credentials" "import '../../lift';"
-expect_node_imports refused 'an absolute path' "$credentials" "import '/w/lib/lift';"
-expect_node_imports refused 'a file: address' "$credentials" "import 'file:///w/lib/lift.ts';"
-expect_node_imports refused 'a data: address' "$credentials" "import 'data:text/javascript,export default 1';"
-expect_node_imports refused 'a subpath import' "$credentials" "import '#lift';"
-expect_node_imports refused 'a name written with \x escapes' "$credentials" "import '\\x2e\\x2e/lib/lift';"
-expect_node_imports refused 'a name written with a \u escape' "$credentials" "import { liftValue } from '..\\u002flib/value';"
-expect_node_imports refused 'any backslash in a name, even inside the folders' "$credentials" "import './\\x61';"
-expect_node_imports refused 'a single quote inside a double-quoted name' "$credentials" "import \"./a'/../../lib/lift\";"
-expect_node_imports refused 'a double quote inside a single-quoted name' "$credentials" "import './a\"/../../lib/lift';"
-expect_node_imports refused 'a quote of the other kind inside a name, even inside the folders' "$credentials" "import \"./a'b\";"
-expect_node_imports refused 'a backtick inside a name, even inside the folders' "$credentials" "import './a\`b';"
-expect_node_imports refused 'a line break inside a name, even inside the folders' "$credentials" $'import \'./a\nb\';'
-expect_node_imports accepted 'the imports of the node on main' nodes/MetNorwayWeather/MetNorwayWeather.node.ts $'import type { INodeType } from \'n8n-workflow\';\nimport { NodeOperationError } from \'n8n-workflow\';\nimport { roundAltitude } from \'./altitude\';\nimport { checkContact } from \'../../credentials/contact\';'
-expect_node_imports accepted 'package.json from credentials/, as on main' credentials/userAgent.ts "import packageJson from '../package.json';"
-expect_node_imports accepted 'a re-export inside nodes/' "$node" "export * from './transport';"
-expect_node_imports accepted 'a path that leaves and comes back' "$credentials" "import { x } from '../lib/../credentials/x';"
-expect_node_imports accepted 'a JSON file of the node' "$node" "import codex from './MetNorwayWeather.node.json';"
-expect_node_imports accepted 'the word from before an unquoted phrase' "$node" "throw new Error('Data from MET Norway could not be read');"
-expect_node_imports refused 'the word from before a quoted phrase, read as a module name' "$node" "throw new Error('Data from \"MET Norway\" could not be read');"
-expect_node_imports refused 'a built-in module (node:)' "$credentials" "import https from 'node:https';"
-expect_node_imports refused 'a space in a name' "$credentials" "import './a b';"
-expect_node_imports refused 'a percent sign in a name' "$credentials" "import './a%2e';"
-expect_node_imports refused 'a non-ASCII letter in a name' "$credentials" $'import \'./\xc3\xa9\';'
-expect_node_imports refused 'a carriage return ending a line comment before the name' "$credentials" $'export * from // load\r\'../lib/lift\';'
-expect_node_imports refused 'a line separator ending a line comment before the name' "$credentials" $'export * from // load\xe2\x80\xa8\'../lib/lift\';'
-expect_node_imports refused 'a paragraph separator ending a line comment before the name' "$credentials" $'export * from // load\xe2\x80\xa9\'../lib/lift\';'
-
-# The name require in the code under nodes/ and credentials/, called or not.
-expect_text refused code_has_require 'require()' "const lift = require('../lib/lift');"
-expect_text refused code_has_require 'module.require()' "module.require('../lib/lift');"
-expect_text refused code_has_require 'import = require()' "import lift = require('../lib/lift');"
-expect_text refused code_has_require 'a comment before the parenthesis' "require /* load */ ('../lib/lift');"
-expect_text refused code_has_require 'a line break before the parenthesis' $'require\n(\'../lib/lift\');'
-expect_text refused code_has_require 'require kept under another name' $'const load = require;\nload(\'../lib/lift.cjs\');'
-expect_text refused code_has_require 'require after a comma operator' "(0, require)('../lib/lift.cjs');"
-expect_text refused code_has_require 'require as a property name' 'const loader = { require: true };'
-expect_text refused code_has_require 'the word require in a comment' "// MET Norway's terms require a User-Agent."
-expect_text accepted code_has_require 'longer names holding require' 'const required = requireContact(input) && isRequired;'
-
-# \u escapes in the code under nodes/ and credentials/, which could spell a name such as require.
-expect_text refused code_has_unicode_escape 'an escape in a name' $'const load = requ\\u0069re;'
-expect_text refused code_has_unicode_escape 'an escape with braces' $'const load = requ\\u{69}re;'
-expect_text refused code_has_unicode_escape 'an escape in a string' $'const degrees = \'\\u00b0\';'
-expect_text accepted code_has_unicode_escape 'other escapes in strings' $'const lines = \'a\\nb\\t\\x41\';'
+# A grep that fails, here on a pattern it cannot read, counts as a marker.
+total=$((total + 1))
+if _grep_found -qE '(' <<<'it.only' 2>/dev/null; then
+	echo "ok     refused: a grep that fails"
+else
+	echo "WRONG  accepted, should be refused: a grep that fails"
+	wrong=$((wrong + 1))
+fi
 
 # End to end: pr-guard.sh on commits of a temporary repository, with the tag tests/ZZ-1/v1 on the
 # base. No network is needed, and the repository is removed when the script ends. Settings of the
@@ -387,13 +280,22 @@ put test/acceptance/ZZ-1/sample.steps.mts "import { Given, When } from 'quickpic
 expect_guard refused 'a changed file in the agreed directory' "$(commit 'Agreed file')" '::error::test/acceptance/ZZ-1: differs'
 
 git -C "$repo" checkout -q --detach "$base"
-put credentials/Sample.credentials.ts "void import(['quick', 'pickle'].join(''));"
-expect_guard refused 'a dynamic import under credentials/' "$(commit 'Dynamic import')" '::error::credentials/Sample.credentials.ts:'
+put test/sample.test.mts $'import { expect, it } from \'vitest\';\nit.skip(\'works\', () => {\n\texpect(1).toBe(1);\n});'
+expect_guard refused 'a skipped unit test' "$(commit 'Skipped test')" '::error::test/sample.test.mts:'
 
+git -C "$repo" checkout -q --detach "$base"
+put test/acceptance/ZZ-1/other.feature $'Feature: Other\n  @only\n  Scenario: One\n    Given a step'
+expect_guard refused 'a focused scenario in the agreed directory' "$(commit 'Focused scenario')" '::error::test/acceptance/ZZ-1/other.feature: a scenario is tagged'
+
+git -C "$repo" checkout -q --detach "$base"
+put credentials/helper.mjs 'export const helper = 1;'
+expect_guard refused 'a .mjs file under credentials/' "$(commit 'Script file')" '::error::credentials/helper.mjs:'
+
+# The code under nodes/ and credentials/ is left to test/support/node-imports.test.mts.
 git -C "$repo" checkout -q --detach "$base"
 put lib/lift.ts "void import(['quick', 'pickle'].join(''));"
 put credentials/Sample.credentials.ts $'import \'../lib/lift\';\nexport const sample = 1;'
-expect_guard refused 'an import from credentials/ of a module outside nodes/ and credentials/' "$(commit 'Outside import')" '::error::credentials/Sample.credentials.ts:'
+expect_guard passed 'an import from credentials/ of a module outside nodes/ and credentials/' "$(commit 'Outside import')"
 
 git -C "$repo" checkout -q --detach "$base"
 ln -s ../credentials/Sample.credentials.ts "$repo/test/link.mts"
@@ -417,6 +319,23 @@ expect_guard refused 'protected names in another letter case' "$(commit 'Letter 
 git -C "$repo" checkout -q --detach "$base"
 put package.json '{ "name": "sample", "n8n": { "nodes": [] }, "scripts": { "test": "vitest run" }, "devDependencies": { "vitest": "5.1.2" }, "overrides": { "quickpickle": "file:vendor/quickpickle.tgz" } }'
 expect_guard refused 'an overrides section in package.json' "$(commit 'Overrides')" '::error::package.json:'
+
+# A git command that fails stops the guard, so it does not pass. Here the head commit names a tree
+# whose object is missing, on a branch that gives no issue key, and git diff cannot list the
+# changed paths. This sample removes an object, so it runs last.
+git -C "$repo" checkout -q --detach "$base"
+put docs/unreadable/notes.md 'Notes.'
+head=$(commit 'Unreadable tree')
+tree=$(git -C "$repo" rev-parse "$head:docs/unreadable")
+rm -f "$repo/.git/objects/${tree:0:2}/${tree:2}"
+output=$(cd "$repo" && bash "$guard" "$base" "$head" feature/sample 2>&1) && status=0 || status=$?
+total=$((total + 1))
+if [ "$status" -ne 0 ]; then
+	echo "ok     stopped with exit code $status: a git diff that fails"
+else
+	echo "WRONG  passed, should stop: a git diff that fails"
+	wrong=$((wrong + 1))
+fi
 
 echo "$((total - wrong)) of $total samples got the expected answer."
 if [ "$wrong" -gt 0 ]; then

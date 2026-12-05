@@ -4,7 +4,12 @@ import { readFileSync } from 'node:fs';
 import { DataTable, DocString, Given, gherkinStep } from 'quickpickle';
 import { describe, expect, it } from 'vitest';
 
-import { nestedCapturingGroup, ownDirectoryLift, wrapStepDefinition } from './support/step-wrapper.mts';
+import {
+	failWhenRefused,
+	nestedCapturingGroup,
+	ownDirectoryLift,
+	wrapStepDefinition,
+} from './support/step-wrapper.mts';
 
 const thisFile = 'test/step-wrapper.test.mts';
 const lines = readFileSync(new URL(import.meta.url), 'utf8').split('\n');
@@ -99,6 +104,21 @@ describe('the wrapper of Given, When and Then', () => {
 				'Make the outer group non-capturing with (?:...).',
 		);
 		expect(definitions).toHaveLength(0);
+	});
+
+	it('remembers a refusal that the step file catches, and fails every scenario after it', () => {
+		const { define, definitions } = recorder();
+		try {
+			define(/^caught (left|set to (fylke|kommune))$/, () => {});
+		} catch {
+			// A step file that catches the error still leaves the refusal behind.
+		}
+		expect(definitions).toHaveLength(0);
+		expect(() => failWhenRefused()).toThrow(
+			'A step definition was refused while the step files were loaded, so every scenario of this ' +
+				'project fails:',
+		);
+		expect(() => failWhenRefused()).toThrow('in the step pattern /^caught (left|set to (fylke|kommune))$/');
 	});
 
 	it('passes a string pattern on as it is', () => {

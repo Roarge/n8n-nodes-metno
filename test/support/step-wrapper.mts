@@ -2,7 +2,9 @@
 // of quickpickle, so that it applies to every step file. For each definition it
 //
 // - refuses a pattern given as a regular expression in which a capturing group sits inside
-//   another, with an error that names the step file and line,
+//   another, with an error that names the step file and line. The refusal is also kept, and
+//   failWhenRefused, which step-scope.mts runs before every scenario, fails each scenario of the
+//   project while one is kept, so a step file that catches the error does not hide it,
 // - fails the step, when it runs, if the step function takes more parameters than the step gives
 //   it, with an error that names the step file and line and both numbers,
 // - adds ownDirectoryLift to the priority of a definition written in the own directory of the
@@ -127,6 +129,19 @@ function checkedStepFunction(f: StepFunction, place: string): StepFunction {
 	};
 }
 
+// The refusals so far, kept for failWhenRefused.
+const refusals: string[] = [];
+
+/** Throws when a step definition has been refused, even if the step file caught the error. */
+export function failWhenRefused(): void {
+	if (refusals.length > 0) {
+		throw new Error(
+			'A step definition was refused while the step files were loaded, so every scenario of this ' +
+				`project fails:\n${refusals.join('\n')}`,
+		);
+	}
+}
+
 /** Given, When or Then of quickpickle, with the checks above and the priority of the own directory. */
 export function wrapStepDefinition(define: Define, ownDirectory: string): Define {
 	return (pattern, f, priority = 0) => {
@@ -135,11 +150,12 @@ export function wrapStepDefinition(define: Define, ownDirectory: string): Define
 		if (typeof pattern !== 'string') {
 			const nested = nestedCapturingGroup(pattern);
 			if (nested !== undefined) {
-				throw new Error(
+				const refusal =
 					`${place}: in the step pattern ${String(pattern)}, the capturing group ${nested.inner} sits ` +
-						`inside the capturing group ${nested.outer}. A group inside another gives the step no value ` +
-						'of its own. Make the outer group non-capturing with (?:...).',
-				);
+					`inside the capturing group ${nested.outer}. A group inside another gives the step no value ` +
+					'of its own. Make the outer group non-capturing with (?:...).';
+				refusals.push(refusal);
+				throw new Error(refusal);
 			}
 		}
 		const own = ownDirectory !== '' && file.startsWith(ownDirectory);

@@ -5,7 +5,9 @@
 // For the step files loaded after it, quickpickle is replaced by a copy whose Given, When and Then
 // are wrapped by test/support/step-wrapper.mts. The wrapper refuses a regular expression with a
 // capturing group inside another, fails a step whose function takes more parameters than the
-// step gives it, and lifts the priority of a definition written in the own directory.
+// step gives it, and lifts the priority of a definition written in the own directory. Before every
+// scenario, failWhenRefused fails it while a refused definition is kept, which also holds when the
+// step file caught the error.
 //
 // Every step file is loaded for every feature file. quickpickle runs the definition with the
 // highest priority among those whose pattern matches a step, and stops the scenario as ambiguous
@@ -25,9 +27,9 @@
 // or deletes a feature or step file anywhere but in the issue's own directory under
 // test/acceptance/, and the files there must match the agreed tests.
 
-import { inject, vi } from 'vitest';
+import { beforeEach, inject, vi } from 'vitest';
 
-import { wrapStepDefinition } from './step-wrapper.mts';
+import { failWhenRefused, wrapStepDefinition } from './step-wrapper.mts';
 
 declare module 'vitest' {
 	export interface ProvidedContext {
@@ -46,4 +48,8 @@ vi.doMock('quickpickle', async (importOriginal) => {
 		When: wrapStepDefinition(quickpickle.When, ownDirectory),
 		Then: wrapStepDefinition(quickpickle.Then, ownDirectory),
 	};
+});
+
+beforeEach(() => {
+	failWhenRefused();
 });

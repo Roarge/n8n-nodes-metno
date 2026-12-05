@@ -65,7 +65,7 @@ An automatic check rejects a pull request that changes any of these protected pa
 - `package-lock.json`, and the `scripts`, `dependencies`, `devDependencies`, `peerDependencies`, `optionalDependencies`, `overrides`, `bundledDependencies`, `bundleDependencies` and `workspaces` sections of `package.json` (other fields, such as `n8n`, may change)
 - a symbolic link or a gitlink (submodule entry), in any folder
 
-The check compares these names in any letter case. It also rejects a pull request that edits acceptance tests, deletes or renames a test file, marks a test as skipped, focused, todo or expected to fail, or makes it conditional with `.skipIf` or `.runIf`, adds to a `.ts` file under `nodes/` or `credentials/` a dynamic `import(`, the name `require`, a `\u` escape, or an import whose module name is not a package name or a path to a file in those two folders or to `package.json`, or comes from a branch under `issue/` without an issue key. If you need a protected file changed, say so in your hand-over summary.
+The check compares these names in any letter case. It also rejects a pull request that edits acceptance tests, deletes or renames a test file, marks a test as skipped, focused, todo or expected to fail, or makes it conditional with `.skipIf` or `.runIf`, or comes from a branch under `issue/` without an issue key. If you need a protected file changed, say so in your hand-over summary.
 
 ## Where tests go
 
@@ -75,7 +75,14 @@ The check compares these names in any letter case. It also rejects a pull reques
 
 The run fails when a test ends as skipped or todo, when a test is marked as expected to fail, or when a test file collects no tests. A focused test fails the run as well. So does a step whose regular expression has a capturing group inside another, or whose function takes more parameters than the step gives it: the state, one value for each top-level group or parameter of the pattern, and the data table or doc string if the step has one. The pull request check refuses `.skip`, `.todo`, `.fails`, `.skipIf` and `.runIf`, `.only` on a test function, and scenario tags that skip, focus or postpone a scenario or expect it to fail.
 
-Test files use the `.mts` extension because the n8n linter checks every `.ts` file as shipped node code and rejects import statements of test packages such as `vitest` there. In the code under `nodes/` and `credentials/`, the pull request check also refuses a dynamic `import(`, the name `require` (in code, comments and strings), a `\u` escape, and an import whose module name is not a package name or a path to a file in those two folders or to `package.json`. Module names there are written with letters, digits and `@ . _ / -` only. Code that the node and the credentials share belongs under `nodes/` or `credentials/`. In tests, import TypeScript files with their extension, for example `'../nodes/<Name>/<Name>.node.ts'`.
+The run also reads every code file under `nodes/` and `credentials/` with the TypeScript compiler (`test/support/node-imports.test.mts`) and fails, naming the file, the line and the module name, when an import, an export with a module name, an `import('x')` type or an `import x = require('x')` names anything other than:
+
+- a relative path that leads to a file in `nodes/` or `credentials/`, or to `package.json` at the top
+- a package listed under `dependencies` or `peerDependencies` in `package.json` (at present only `n8n-workflow`), or a path inside it with no `.` or `..` part
+
+Module names are written with letters, digits and `@ . _ / -`. A dynamic `import(` fails the run whatever it names, and so do the name `require` used as a value, a property named `require` read from an object (`x.require`, `x['require']` or `const { require } = x`), and the name `module` used as a value. Development dependencies and built-in modules such as `node:https` are not accepted. Code that the node and the credentials share belongs under `nodes/` or `credentials/`.
+
+Test files use the `.mts` extension because the n8n linter checks every `.ts` file as shipped node code and rejects import statements of test packages such as `vitest` there. In tests, import TypeScript files with their extension, for example `'../nodes/<Name>/<Name>.node.ts'`.
 
 ## What done means
 
