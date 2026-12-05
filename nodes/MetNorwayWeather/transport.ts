@@ -18,6 +18,8 @@ export interface MetResponse {
 	statusCode: number;
 	headers: Record<string, unknown>;
 	body: unknown;
+	/** The time, in milliseconds since 1970, at which the answer was received (R-OUT-04). */
+	receivedAt: number;
 }
 
 type Send = (options: IHttpRequestOptions) => Promise<IN8nHttpFullResponse>;
@@ -68,13 +70,15 @@ async function sendOnce(send: Send, path: string, contact: string): Promise<MetR
 		returnFullResponse: true,
 		ignoreHttpStatusErrors: true,
 	});
+	// Taken as soon as the answer has arrived, before its body is read (R-OUT-04).
+	const receivedAt = Date.now();
 
 	const headers = response.headers as Record<string, unknown>;
 	const bytes = await decode(toBuffer(response.body), headerValue(headers, 'content-encoding'));
 	const text = bytes.toString('utf8');
 	const body = isJson(headerValue(headers, 'content-type')) ? (JSON.parse(text) as unknown) : text;
 
-	return { statusCode: response.statusCode, headers, body };
+	return { statusCode: response.statusCode, headers, body, receivedAt };
 }
 
 // The body may arrive as a Buffer, an ArrayBuffer or a string, depending on the helper.

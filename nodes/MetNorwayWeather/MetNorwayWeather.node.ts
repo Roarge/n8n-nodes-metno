@@ -22,6 +22,7 @@ import { credentialType, getContact } from './credential';
 import { prepareOffset } from './offset';
 import { simplifyForecast } from './simplify';
 import { simplifySunMoon, type SunMoonOperation } from './sunMoon';
+import { buildSource, creditSource } from './source';
 import { createMetRequester } from './transport';
 
 // Statuses that give a body with data (R-OUT-02). Other statuses are reported by ROA-21.
@@ -32,11 +33,8 @@ function errorItem(error: NodeApiError, itemIndex: number): INodeExecutionData {
 	return { json: { error: error.message }, pairedItem: { item: itemIndex } };
 }
 
-// The credit and licence that go with the data (R-OUT-05). Other fields of source are ROA-13.
-const source = {
-	attribution: 'Data from MET Norway',
-	licenceUrl: 'https://api.met.no/license_data.html',
-};
+// The product of Locationforecast, as R-OUT-04 names it in source.
+const forecastProduct = 'locationforecast/2.0';
 
 export class MetNorwayWeather implements INodeType {
 	description: INodeTypeDescription = {
@@ -319,12 +317,23 @@ export class MetNorwayWeather implements INodeType {
 				continue;
 			}
 
+			// The source of a Forecast item is built from the answer as it was received (R-OUT-04).
+			// Sun and Moon items keep the credit alone until their product is given (ROA-13 decision 3).
+			const source =
+				resource === 'sunAndMoon'
+					? creditSource
+					: buildSource({
+							receivedAt: response.receivedAt,
+							headers: response.headers,
+							product: forecastProduct,
+						});
+
 			if (output === 'simplified') {
 				// One item per time step or per event, each with the same source as the raw item
 				// (R-FC-02, R-SM-03).
 				for (const item of simplify(response.body)) {
 					returnData.push({
-						json: { ...item, source },
+						json: { ...item, source: { ...source } },
 						pairedItem: { item: itemIndex },
 					});
 				}
@@ -332,7 +341,7 @@ export class MetNorwayWeather implements INodeType {
 				returnData.push({
 					json: {
 						data: response.body as IDataObject,
-						source,
+						source: { ...source },
 					},
 					pairedItem: { item: itemIndex },
 				});
