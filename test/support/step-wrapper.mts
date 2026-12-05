@@ -13,6 +13,10 @@
 //   test project (see step-scope.mts). As the lift is more than twice priorityLimit, a definition
 //   in the own directory wins over every definition of the same text elsewhere.
 //
+// explainStepError, which step-scope.mts runs after every step, rewrites QuickPickle's report of a
+// step that no definition matches, so that it says which step files the project loads, and of a
+// step that two definitions match with the same priority, so that it names their files and lines.
+//
 // It also counts the definitions it is given. failWhenNotWrapped, which step-scope.mts runs before
 // every scenario, fails it when step files were loaded and none of their definitions came through
 // the wrapper, as then the checks above do not run.
@@ -139,9 +143,65 @@ function checkedStepFunction(f: StepFunction, place: string): StepFunction {
 	};
 }
 
-// The refusals so far, kept for failWhenRefused, and the number of definitions the wrapper was given.
+// The refusals so far, kept for failWhenRefused, the number of definitions the wrapper was given,
+// and each definition passed on to QuickPickle, for explainStepError.
 const refusals: string[] = [];
 let wrapped = 0;
+interface Passed {
+	/** The pattern as QuickPickle writes it in its message. */
+	pattern: string;
+	declared: number;
+	priority: number;
+	place: string;
+}
+const passed: Passed[] = [];
+
+// The step files that a project loads, as explainStepError describes them.
+function loadedStepFiles(ownDirectory: string): string {
+	return ownDirectory === ''
+		? 'features/steps/ and of the directories listed in test/support/feature-projects.mts'
+		: `features/steps/, of the directories listed in test/support/feature-projects.mts and of ${ownDirectory}`;
+}
+
+/**
+ * The message of a failed step in the project of <ownDirectory>, empty for the project of
+ * features/. QuickPickle's report of a step that no definition matches gets the step files the
+ * project loads, and its report of an ambiguous step is replaced by one that names the file and
+ * line of each definition. Any other message is returned as it is.
+ */
+export function explainStepError(message: string, ownDirectory: string): string {
+	const undefinedStep = 'Undefined. Implement with the following snippet:\n';
+	if (message.includes(undefinedStep)) {
+		const project = ownDirectory === '' ? 'the scenarios of this project' : `the tests of ${ownDirectory}`;
+		const advice = ownDirectory === '' ? 'A definition to start from:' : `The test author defines the step in ${ownDirectory}, for example:`;
+		return message.replace(
+			undefinedStep,
+			`Undefined. No step definition that ${project} load matches this step. They load the step files of ` +
+				`${loadedStepFiles(ownDirectory)}, and of no other directory. ${advice}\n`,
+		);
+	}
+	const report =
+		/Ambiguous step: '([\s\S]*?)'\nMultiple patterns match with equal priority \(([^)]*)\):\n - ([\s\S]*?)\n\nResolve by adding a higher priority to one of them:\n[\s\S]*$/.exec(
+			message,
+		);
+	if (report === null) return message;
+	const [whole, step = '', priority = '', patterns = ''] = report;
+	const listed = new Set(patterns.split('\n - '));
+	const matching = passed.filter(
+		(definition) => definition.priority === Number(priority) && listed.has(definition.pattern),
+	);
+	if (matching.length === 0) return message;
+	const advice =
+		ownDirectory === ''
+			? 'No higher priority sets one of them apart.'
+			: `Neither ${ownDirectory} nor a higher priority sets one of them apart. Define the text once in ${ownDirectory}.`;
+	return (
+		`${message.slice(0, message.length - whole.length)}Ambiguous step: '${step}'\n` +
+		`These definitions match it with the same priority, ${matching[0]?.declared}:\n` +
+		matching.map((definition) => ` - ${definition.place} ${definition.pattern}\n`).join('') +
+		advice
+	);
+}
 
 /**
  * Throws when <stepFileCount> step files were loaded but no step definition came through the
@@ -191,6 +251,8 @@ export function wrapStepDefinition(define: Define, ownDirectory: string): Define
 			refuse(`${place}: the step priority ${priority} is not between -${priorityLimit} and ${priorityLimit}.`);
 		}
 		const own = ownDirectory !== '' && file.startsWith(ownDirectory);
-		define(pattern, checkedStepFunction(f, place), own ? priority + ownDirectoryLift : priority);
+		const effective = (own ? ownDirectoryLift : 0) + priority;
+		passed.push({ pattern: String(pattern), declared: priority, priority: effective, place });
+		define(pattern, checkedStepFunction(f, place), effective);
 	};
 }
