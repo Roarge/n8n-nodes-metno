@@ -1,7 +1,9 @@
 // The MET Norway Weather node. Its resource Forecast has the operation Get, which asks
 // Locationforecast for a point and gives MET's answer unchanged (R-FC-01, R-REQ-03, R-OUT-02,
 // R-UI-01). Its resource Sun and Moon has the operations Get Sun Events and Get Moon Events, which
-// ask Sunrise for a point, an optional Date and an optional Offset (R-SM-01, R-SM-02). The request
+// ask Sunrise for a point, an optional Date and an optional Offset (R-SM-01, R-SM-02). Its
+// resource Text Forecast has the operation Get, which asks the textforecast files for a Forecast Type
+// and, for Coast and Sea, a Language (R-TX-01, R-TX-02). The request
 // is sent through createMetRequester, after the Contact and the inputs have been checked.
 
 import { NodeConnectionTypes, NodeOperationError } from 'n8n-workflow';
@@ -21,6 +23,7 @@ import { credentialType, getContact } from './credential';
 import { prepareOffset } from './offset';
 import { simplifyForecast } from './simplify';
 import { simplifySunMoon, type SunMoonOperation } from './sunMoon';
+import { simplifyTextForecast, textForecastFile } from './textForecast';
 import { createMetRequester } from './transport';
 
 // Statuses that give a body with data (R-OUT-02). Other statuses are reported by ROA-21.
@@ -67,6 +70,10 @@ export class MetNorwayWeather implements INodeType {
 					{
 						name: 'Sun and Moon',
 						value: 'sunAndMoon',
+					},
+					{
+						name: 'Text Forecast',
+						value: 'textForecast',
 					},
 				],
 				default: 'forecast',
@@ -118,6 +125,99 @@ export class MetNorwayWeather implements INodeType {
 				default: 'sun',
 			},
 			{
+				displayName: 'Operation',
+				name: 'operation',
+				type: 'options',
+				noDataExpression: true,
+				displayOptions: {
+					show: {
+						resource: ['textForecast'],
+					},
+				},
+				options: [
+					{
+						name: 'Get',
+						value: 'get',
+						action: 'Get a text forecast',
+						description: 'Get a written forecast for coast, sea or land',
+					},
+				],
+				default: 'get',
+			},
+			{
+				displayName: 'Forecast Type',
+				name: 'forecastType',
+				type: 'options',
+				displayOptions: {
+					show: {
+						resource: ['textForecast'],
+						operation: ['get'],
+					},
+				},
+				options: [
+					{
+						name: 'Coast',
+						value: 'coast',
+					},
+					{
+						name: 'Land Overview',
+						value: 'landOverview',
+					},
+					{
+						name: 'Sea',
+						value: 'sea',
+					},
+					{
+						name: 'Sea in WMO Terms',
+						value: 'seaWmo',
+					},
+					{
+						name: 'Severe Weather Outlook',
+						value: 'severeWeatherOutlook',
+					},
+				],
+				default: 'landOverview',
+				description: 'The written forecast to fetch',
+			},
+			{
+				displayName: 'Language',
+				name: 'language',
+				type: 'options',
+				displayOptions: {
+					show: {
+						resource: ['textForecast'],
+						operation: ['get'],
+						forecastType: ['coast', 'sea'],
+					},
+				},
+				options: [
+					{
+						name: 'English',
+						value: 'en',
+					},
+					{
+						name: 'Norwegian',
+						value: 'no',
+					},
+				],
+				default: 'en',
+				description: 'The language of the Coast or Sea forecast',
+			},
+			{
+				displayName: 'Include Geometry',
+				name: 'includeGeometry',
+				type: 'boolean',
+				displayOptions: {
+					show: {
+						resource: ['textForecast'],
+						operation: ['get'],
+					},
+				},
+				default: false,
+				description:
+					'Whether to add the geometry of each area, as MET gives it, to its simplified item',
+			},
+			{
 				displayName: 'Detail',
 				name: 'detail',
 				type: 'options',
@@ -148,7 +248,7 @@ export class MetNorwayWeather implements INodeType {
 				type: 'options',
 				displayOptions: {
 					show: {
-						resource: ['forecast', 'sunAndMoon'],
+						resource: ['forecast', 'sunAndMoon', 'textForecast'],
 						operation: ['get', 'sun', 'moon'],
 					},
 				},
@@ -157,7 +257,7 @@ export class MetNorwayWeather implements INodeType {
 						name: 'Simplified',
 						value: 'simplified',
 						description:
-							'Forecast: one item per time step, with each value named by its path and its unit in units. Sun and Moon: four items, one per event.',
+							'Forecast: one item per time step, with each value named by its path and its unit in units. Sun and Moon: four items, one per event. Text Forecast: one item per area.',
 					},
 					{
 						name: 'Raw',
@@ -250,37 +350,47 @@ export class MetNorwayWeather implements INodeType {
 			const contact = await getContact(this);
 			const resource = String(this.getNodeParameter('resource', itemIndex, 'forecast'));
 			const output = String(this.getNodeParameter('output', itemIndex, 'raw'));
-			const coordinates = prepareCoordinates(
-				node,
-				this.getNodeParameter('latitude', itemIndex) as string,
-				this.getNodeParameter('longitude', itemIndex) as string,
-			);
 
 			let path: string;
 			let simplify: (body: unknown) => IDataObject[];
-			if (resource === 'sunAndMoon') {
-				// Date and Offset are checked before any request (R-SM-01, R-SM-02).
-				const operation = String(this.getNodeParameter('operation', itemIndex, 'sun')) as SunMoonOperation;
-				const date = prepareDate(node, String(this.getNodeParameter('date', itemIndex, '')));
-				const offset = String(this.getNodeParameter('offset', itemIndex, ''));
-				let query = `lat=${coordinates.latitude}&lon=${coordinates.longitude}`;
-				if (date !== undefined) {
-					query += `&date=${date}`;
-				}
-				if (offset !== '') {
-					query += `&offset=${prepareOffset(node, offset)}`;
-				}
-				path = `/sunrise/3.0/${operation}?${query}`;
-				simplify = (body) => simplifySunMoon(body, operation);
+			if (resource === 'textForecast') {
+				// Forecast Type and Language choose the file, and Include Geometry the items (R-TX-01,
+				// R-TX-02, R-OUT-11). Language is used only for Coast and Sea.
+				const forecastType = String(this.getNodeParameter('forecastType', itemIndex, 'landOverview'));
+				const language = String(this.getNodeParameter('language', itemIndex, 'en'));
+				const includeGeometry = this.getNodeParameter('includeGeometry', itemIndex, false) === true;
+				path = `/textforecast/3.0/${textForecastFile(forecastType, language)}.json`;
+				simplify = (body) => simplifyTextForecast(body, includeGeometry);
 			} else {
-				const detail = String(this.getNodeParameter('detail', itemIndex, 'compact'));
-				const altitude = prepareAltitude(node, this.getNodeParameter('altitude', itemIndex, '') as string);
-				let query = `lat=${coordinates.latitude}&lon=${coordinates.longitude}`;
-				if (altitude !== undefined) {
-					query += `&altitude=${altitude}`;
+				const coordinates = prepareCoordinates(
+					node,
+					this.getNodeParameter('latitude', itemIndex) as string,
+					this.getNodeParameter('longitude', itemIndex) as string,
+				);
+				if (resource === 'sunAndMoon') {
+					// Date and Offset are checked before any request (R-SM-01, R-SM-02).
+					const operation = String(this.getNodeParameter('operation', itemIndex, 'sun')) as SunMoonOperation;
+					const date = prepareDate(node, String(this.getNodeParameter('date', itemIndex, '')));
+					const offset = String(this.getNodeParameter('offset', itemIndex, ''));
+					let query = `lat=${coordinates.latitude}&lon=${coordinates.longitude}`;
+					if (date !== undefined) {
+						query += `&date=${date}`;
+					}
+					if (offset !== '') {
+						query += `&offset=${prepareOffset(node, offset)}`;
+					}
+					path = `/sunrise/3.0/${operation}?${query}`;
+					simplify = (body) => simplifySunMoon(body, operation);
+				} else {
+					const detail = String(this.getNodeParameter('detail', itemIndex, 'compact'));
+					const altitude = prepareAltitude(node, this.getNodeParameter('altitude', itemIndex, '') as string);
+					let query = `lat=${coordinates.latitude}&lon=${coordinates.longitude}`;
+					if (altitude !== undefined) {
+						query += `&altitude=${altitude}`;
+					}
+					path = `/locationforecast/2.0/${detail}?${query}`;
+					simplify = (body) => simplifyForecast(body);
 				}
-				path = `/locationforecast/2.0/${detail}?${query}`;
-				simplify = (body) => simplifyForecast(body);
 			}
 
 			const send = (options: IHttpRequestOptions): Promise<IN8nHttpFullResponse> =>
