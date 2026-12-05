@@ -67,6 +67,10 @@ export function buildSource(options: {
 	};
 }
 
+/** The note that goes with the derived fields of an item (R-OUT-06). */
+export const derivedNote =
+	'Values in the derived fields are computed by n8n-nodes-metno and are not the responsibility of MET Norway.';
+
 /**
  * The `source` of a Sun or Moon item (R-OUT-06). Every such item holds `timeUtc`, which the node
  * computes, so the item lists it in `derived` and carries the note that goes with it.
@@ -74,6 +78,14 @@ export function buildSource(options: {
 export const sunMoonSource = {
 	...creditSource,
 	derived: ['timeUtc'],
-	derivedNote:
-		'Values in the derived fields are computed by n8n-nodes-metno and are not the responsibility of MET Norway.',
+	derivedNote,
 };
+
+/**
+ * The `source` of a simplified Ocean Forecast item, built from the Forecast-style source of the
+ * answer (R-OUT-06). Each such item holds `snapped`, which the node derives, whether it is true or
+ * false, so the source lists it in `derived` and carries the note.
+ */
+export function oceanItemSource(source: Record<string, unknown>): Record<string, unknown> {
+	return { ...source, derived: ['snapped'], derivedNote };
+}
