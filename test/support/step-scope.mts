@@ -19,8 +19,7 @@
 // This is a tiebreak between agreed tests and nothing more. It does not keep a pull request from
 // redefining an agreed step. .github/scripts/pr-guard.sh refuses a pull request that adds, changes
 // or deletes a feature or step file anywhere but in the issue's own directory under
-// test/acceptance/, and the files there must match the agreed tests. Code that is not a step file,
-// such as the code of the node, can still define steps at run time.
+// test/acceptance/, and the files there must match the agreed tests.
 
 import { relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
