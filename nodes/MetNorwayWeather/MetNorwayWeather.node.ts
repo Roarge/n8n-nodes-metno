@@ -16,7 +16,7 @@ import type {
 	INodeTypeDescription,
 } from 'n8n-workflow';
 import { prepareAltitude } from './altitude';
-import { statusError, stopsRequests } from './errors';
+import { statusError, stopsRequests, unreadableResponseError, unrecognisedPathError } from './errors';
 import { prepareCoordinates } from './coordinates';
 import { prepareDate } from './date';
 import { credentialType, getContact } from './credential';
@@ -27,14 +27,18 @@ import { simplifyForecast } from './simplify';
 import { simplifySunMoon, type SunMoonOperation } from './sunMoon';
 import { simplifySubseasonal, subseasonalCoverage, subseasonalProduct } from './subseasonal';
 import { prepareHarbour, readTideTable, tidePath, tideProduct, unreadableError } from './tide';
-import { buildSource, creditSource, oceanItemSource, sunMoonSource } from './source';
+import { buildSource, creditSource, oceanItemSource, sunMoonSource, withStatusWarning } from './source';
 import { createSpacedRequest } from './transport';
 
 // Statuses that give a body with data (R-OUT-02). Other statuses are reported by ROA-21.
 const bodyStatuses = [200, 203];
 
+// Successful statuses whose HTML answer is refused, not read as data (R-ER-08). 204 is included
+// because R-ER-08 names it.
+const htmlStatuses = [200, 203, 204];
+
 // The item that Continue On Fail gives for an error, paired with its input item (R-ER-11).
-function errorItem(error: NodeApiError, itemIndex: number): INodeExecutionData {
+function errorItem(error: Error, itemIndex: number): INodeExecutionData {
 	return { json: { error: error.message }, pairedItem: { item: itemIndex } };
 }
 
@@ -458,6 +462,17 @@ export class MetNorwayWeather implements INodeType {
 
 			const response = await request(path, contact);
 
+			// A redirect that was not followed, or an HTML page given as a success, is not MET's data
+			// (R-REQ-06, R-ER-08). A failing status with an HTML body is still a status error.
+			if (response.redirectRefused === true || (htmlStatuses.includes(response.statusCode) && response.html === true)) {
+				const error = unrecognisedPathError(node, itemIndex);
+				if (!this.continueOnFail()) {
+					throw error;
+				}
+				returnData.push(errorItem(error, itemIndex));
+				continue;
+			}
+
 			if (!bodyStatuses.includes(response.statusCode)) {
 				const area =
 					resource === 'sunAndMoon'
@@ -475,6 +490,16 @@ export class MetNorwayWeather implements INodeType {
 				if (stopsRequests(response.statusCode)) {
 					stopped = error;
 				}
+				if (!this.continueOnFail()) {
+					throw error;
+				}
+				returnData.push(errorItem(error, itemIndex));
+				continue;
+			}
+
+			// A 200 or 203 body that is cut off or is not JSON is unreadable (R-ER-09).
+			if (response.unreadable === true) {
+				const error = unreadableResponseError(node, itemIndex);
 				if (!this.continueOnFail()) {
 					throw error;
 				}
@@ -525,12 +550,14 @@ export class MetNorwayWeather implements INodeType {
 				// One item per time step or per event, each with the same source as the raw item
 				// (R-FC-02, R-SM-03). A Sun or Moon item holds the derived timeUtc, so its source
 				// names it, and an Ocean Forecast item names the derived snapped (R-OUT-06).
-				const itemSource =
+				const itemSource = withStatusWarning(
 					resource === 'sunAndMoon'
 						? sunMoonSource
 						: resource === 'oceanForecast'
 							? oceanItemSource(source)
-							: source;
+							: source,
+					response.statusCode,
+				);
 				for (const item of simplify(response.body)) {
 					returnData.push({
 						json: { ...item, source: structuredClone(itemSource) },
@@ -541,7 +568,7 @@ export class MetNorwayWeather implements INodeType {
 				returnData.push({
 					json: {
 						data: response.body as IDataObject,
-						source: { ...source },
+						source: withStatusWarning({ ...source }, response.statusCode),
 					},
 					pairedItem: { item: itemIndex },
 				});
