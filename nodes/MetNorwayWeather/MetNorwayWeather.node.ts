@@ -27,6 +27,7 @@ import { simplifyForecast } from './simplify';
 import { simplifySunMoon, type SunMoonOperation } from './sunMoon';
 import { simplifySubseasonal, subseasonalCoverage, subseasonalProduct } from './subseasonal';
 import { prepareHarbour, readTideTable, tidePath, tideProduct, unreadableError } from './tide';
+import { simplifyTextForecast, textForecastFile, textForecastProduct } from './textForecast';
 import { buildSource, creditSource, oceanItemSource, sunMoonSource, withStatusWarning } from './source';
 import { createSpacedRequest } from './transport';
 
@@ -92,6 +93,10 @@ export class MetNorwayWeather implements INodeType {
 					{
 						name: 'Sun and Moon',
 						value: 'sunAndMoon',
+					},
+					{
+						name: 'Text Forecast',
+						value: 'textForecast',
 					},
 					{
 						name: 'Tide',
@@ -213,6 +218,26 @@ export class MetNorwayWeather implements INodeType {
 				noDataExpression: true,
 				displayOptions: {
 					show: {
+						resource: ['textForecast'],
+					},
+				},
+				options: [
+					{
+						name: 'Get',
+						value: 'get',
+						action: 'Get a text forecast for an area',
+						description: "Get MET's written forecast for areas, coast, sea or the outlook",
+					},
+				],
+				default: 'get',
+			},
+			{
+				displayName: 'Operation',
+				name: 'operation',
+				type: 'options',
+				noDataExpression: true,
+				displayOptions: {
+					show: {
 						resource: ['tide'],
 					},
 				},
@@ -252,12 +277,91 @@ export class MetNorwayWeather implements INodeType {
 				description: 'Whether to request the compact or the complete forecast',
 			},
 			{
+				displayName: 'Forecast Type',
+				name: 'forecastType',
+				type: 'options',
+				displayOptions: {
+					show: {
+						resource: ['textForecast'],
+						operation: ['get'],
+					},
+				},
+				options: [
+					{
+						name: 'Coast',
+						value: 'coast',
+						description: 'The forecast for the coastal areas, in the Language chosen',
+					},
+					{
+						name: 'Land Overview',
+						value: 'landOverview',
+						description: 'The overview of the land forecast areas, in Norwegian',
+					},
+					{
+						name: 'Sea',
+						value: 'sea',
+						description: 'The forecast for the sea areas, in the Language chosen',
+					},
+					{
+						name: 'Sea in WMO Terms',
+						value: 'seaWmo',
+						description: 'The sea forecast in WMO terms',
+					},
+					{
+						name: 'Severe Weather Outlook',
+						value: 'severeWeatherOutlook',
+						description: 'The outlook for severe weather',
+					},
+				],
+				default: 'landOverview',
+				description: 'Which of the written forecasts from MET to get',
+			},
+			{
+				displayName: 'Language',
+				name: 'language',
+				type: 'options',
+				displayOptions: {
+					show: {
+						resource: ['textForecast'],
+						operation: ['get'],
+						forecastType: ['coast', 'sea'],
+					},
+				},
+				options: [
+					{
+						name: 'English',
+						value: 'en',
+						description: 'The text in English',
+					},
+					{
+						name: 'Norwegian',
+						value: 'no',
+						description: 'The text in Norwegian, passed on as MET wrote it',
+					},
+				],
+				default: 'en',
+				description: 'The language of the Coast or Sea forecast',
+			},
+			{
+				displayName: 'Include Geometry',
+				name: 'includeGeometry',
+				type: 'boolean',
+				displayOptions: {
+					show: {
+						resource: ['textForecast'],
+						operation: ['get'],
+					},
+				},
+				default: false,
+				description: 'Whether to add the geometry of each area to its simplified item',
+			},
+			{
 				displayName: 'Output',
 				name: 'output',
 				type: 'options',
 				displayOptions: {
 					show: {
-						resource: ['forecast', 'nowcast', 'oceanForecast', 'subseasonalForecast', 'sunAndMoon', 'tide'],
+						resource: ['forecast', 'nowcast', 'oceanForecast', 'subseasonalForecast', 'sunAndMoon', 'textForecast', 'tide'],
 						operation: ['get', 'sun', 'moon'],
 					},
 				},
@@ -266,7 +370,7 @@ export class MetNorwayWeather implements INodeType {
 						name: 'Simplified',
 						value: 'simplified',
 						description:
-							'Forecast, Nowcast, Ocean Forecast and Subseasonal Forecast: one item per time step, with each value named by its path and its unit in units. Sun and Moon: four items, one per event. Tide: one item per row of the table.',
+							'Forecast, Nowcast, Ocean Forecast and Subseasonal Forecast: one item per time step, with each value named by its path and its unit in units. Sun and Moon: four items, one per event. Text Forecast: one item per area, with its title and text as MET sent them. Tide: one item per row of the table.',
 					},
 					{
 						name: 'Raw',
@@ -448,6 +552,17 @@ export class MetNorwayWeather implements INodeType {
 				}
 				path = `/subseasonal/1.0/complete?${query}`;
 				simplify = (body) => simplifySubseasonal(body);
+			} else if (resource === 'textForecast') {
+				// Text Forecast takes no coordinates. Its file follows the Forecast Type, and the Language
+				// for Coast and Sea (R-TX-01). Include Geometry adds each area's geometry (R-OUT-11).
+				const forecastType = String(this.getNodeParameter('forecastType', itemIndex, 'landOverview'));
+				const language =
+					forecastType === 'coast' || forecastType === 'sea'
+						? String(this.getNodeParameter('language', itemIndex, 'en'))
+						: undefined;
+				const includeGeometry = this.getNodeParameter('includeGeometry', itemIndex, false) === true;
+				path = `/textforecast/3.0/${textForecastFile(forecastType, language)}.json`;
+				simplify = (body) => simplifyTextForecast(body, { includeGeometry });
 			} else {
 				const coordinates = coordinatesOf();
 				const detail = String(this.getNodeParameter('detail', itemIndex, 'compact'));
@@ -485,7 +600,9 @@ export class MetNorwayWeather implements INodeType {
 								? { resource: 'Ocean Forecast', coverage: oceanCoverage }
 								: resource === 'tide'
 									? { resource: 'Tide' }
-									: { resource: 'Forecast' };
+									: resource === 'textForecast'
+										? { resource: 'Text Forecast' }
+										: { resource: 'Forecast' };
 				const error = statusError(node, response, { ...area, itemIndex });
 				if (stopsRequests(response.statusCode)) {
 					stopped = error;
@@ -531,7 +648,9 @@ export class MetNorwayWeather implements INodeType {
 							? tideProduct
 							: resource === 'subseasonalForecast'
 								? subseasonalProduct
-								: undefined;
+								: resource === 'textForecast'
+									? textForecastProduct
+									: undefined;
 			const source =
 				product === undefined
 					? creditSource
