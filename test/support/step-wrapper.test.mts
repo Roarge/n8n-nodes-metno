@@ -5,7 +5,10 @@ import { readFileSync } from 'node:fs';
 import { DataTable, DocString, Given, gherkinStep } from 'quickpickle';
 import { describe, expect, it, vi } from 'vitest';
 
+import { defineHere as defineInOther } from './step-places/other/define.mts';
+import { defineHere as defineInOwn } from './step-places/own/define.mts';
 import {
+	explainStepError,
 	failWhenRefused,
 	nestedCapturingGroup,
 	ownDirectoryLift,
@@ -132,8 +135,8 @@ describe('the wrapper of Given, When and Then', () => {
 			);
 		}
 		define('priority 2', () => {}, 2);
-		define('priority -2', () => {}, -(priorityLimit - 1));
-		expect(definitions.map((definition) => definition.pattern)).toEqual(['priority 2', 'priority -2']);
+		define('priority -999', () => {}, -(priorityLimit - 1));
+		expect(definitions.map((definition) => definition.pattern)).toEqual(['priority 2', 'priority -999']);
 		expect(() => failWhenRefused()).toThrow(`the step priority ${priorityLimit} is not between`);
 	});
 
@@ -244,5 +247,70 @@ describe('QuickPickle calls a wrapped step function', () => {
 		await expect(
 			gherkinStep('Context', 'QuickPickle checks blue', scenarioState(), 13, 2, undefined, [['a']]),
 		).resolves.toBeUndefined();
+	});
+});
+
+describe('definitions in and outside the own directory', () => {
+	const own = 'test/support/step-places/own/';
+	const other = 'test/support/step-places/other/';
+
+	it('runs the definition from the own directory whatever the priorities', async () => {
+		const define = wrapStepDefinition(Given, own);
+		const ran: string[] = [];
+		defineInOther(define, 'own picks', () => ran.push('other'), priorityLimit - 1);
+		defineInOwn(define, 'own picks', () => ran.push('own'), -(priorityLimit - 1));
+		await gherkinStep('Context', 'own picks', scenarioState(), 1, 1);
+		expect(ran).toEqual(['own']);
+	});
+
+	it('runs the definition of the higher declared priority outside the own directory', async () => {
+		const define = wrapStepDefinition(Given, own);
+		const ran: string[] = [];
+		define('priority picks', () => ran.push('this file'));
+		defineInOther(define, /^priority (picks)$/, () => ran.push('other'), 1);
+		await gherkinStep('Context', 'priority picks', scenarioState(), 1, 1);
+		expect(ran).toEqual(['other']);
+	});
+
+	it('leaves two definitions of equal priority outside the own directory ambiguous, and names both', async () => {
+		const define = wrapStepDefinition(Given, own);
+		define(/^two places define (this)$/, () => {}); // this file
+		defineInOther(define, /^two places define (.+)$/, () => {});
+		let message = '';
+		await gherkinStep('Context', 'two places define this', scenarioState(), 7, 1).catch((error: Error) => {
+			message = error.message;
+		});
+		expect(message).toContain("Ambiguous step: 'two places define this'");
+		expect(explainStepError(message, own)).toBe(
+			"two places define this (#7)\nAmbiguous step: 'two places define this'\n" +
+				'These definitions match it with the same priority, 0:\n' +
+				` - ${placeOf('this file')} /^two places define (this)$/\n` +
+				` - ${other}define.mts:6 /^two places define (.+)$/\n` +
+				`Neither ${own} nor a higher priority sets one of them apart. Define the text once in ${own}.`,
+		);
+	});
+
+	it('says where the step definitions come from when none matches a step', async () => {
+		let message = '';
+		await gherkinStep('Context', 'no file defines this step', scenarioState(), 9, 1).catch((error: Error) => {
+			message = error.message;
+		});
+		expect(message).toContain('Undefined. Implement with the following snippet:');
+		const explained = explainStepError(message, own);
+		expect(explained).toContain(
+			'no file defines this step (#9)\nUndefined. No step definition that the tests of ' +
+				`${own} load matches this step. They load the step files of features/steps/, of the directories ` +
+				`listed in test/support/feature-projects.mts and of ${own}, and of no other directory. ` +
+				`The test author defines the step in ${own}, for example:\nGiven('no file defines this step',`,
+		);
+		expect(explainStepError(message, '')).toContain(
+			'Undefined. No step definition that the scenarios of this project load matches this step. They load ' +
+				'the step files of features/steps/ and of the directories listed in test/support/feature-projects.mts, ' +
+				'and of no other directory. A definition to start from:\nGiven(',
+		);
+	});
+
+	it('leaves other messages as they are', () => {
+		expect(explainStepError('a (#1)\nexpected 1 to be 2', '')).toBe('a (#1)\nexpected 1 to be 2');
 	});
 });

@@ -10,7 +10,7 @@ A directory can hold unit tests (`*.test.mts`), Gherkin feature files (`*.featur
 
 A step's function gets the state, then one value for each top-level group of its pattern, then the data table or doc string if the step has one. A group inside another gives no value of its own, and the test run refuses a regular expression with a capturing group inside another.
 
-Define every step your feature files use in your own directory. A definition there wins over every other definition of the same text, and without one a step text that the directories of two other issues both define can stop your scenarios as ambiguous.
+The test author defines every step that the feature files use in the issue's own directory, as the step definitions of other issues' directories are not loaded for its tests, apart from those of a fixed set of older directories. A definition in the own directory wins over any other definition of the same text.
 
 ## How they are agreed
 

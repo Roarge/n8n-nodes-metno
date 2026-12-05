@@ -2,6 +2,8 @@ import { globSync } from 'node:fs';
 import { quickpickle } from 'quickpickle';
 import { defineConfig } from 'vitest/config';
 
+import { projectStepFiles, unrunFeatureFiles } from './test/support/feature-projects.mts';
+
 // Tests and step definitions use the .mts extension. The n8n lint configuration checks every
 // *.ts file against the rules for shipped node code, which forbid import statements of packages
 // such as vitest or node:https. Test code never ships, so it lives in .mts files that the type check
@@ -12,14 +14,12 @@ import { defineConfig } from 'vitest/config';
 // Loaded before every test file in every project. Any real network call fails the test.
 const networkGuard = './test/support/network-guard.mts';
 
-// Step definitions for the Gherkin scenarios. Every file under features/steps/ and every
-// *.steps.mts or *.steps.ts file under test/acceptance/ is loaded. The pull request check accepts
-// step files only in the directory of the issue under test/acceptance/, where they must match the
-// agreed tests.
-const stepFiles = globSync([
-	'features/steps/**/*.{mts,ts}',
-	'test/acceptance/**/*.steps.{mts,ts}',
-]).map((file) => `./${file}`);
+// Step definitions for the Gherkin scenarios: every file under features/steps/ and every *.steps.mts
+// or *.steps.ts file under test/acceptance/. A project loads those of features/steps/, of the
+// directories that test/support/feature-projects.mts lists, and of its own directory. The pull
+// request check accepts step files only in the directory of the issue under test/acceptance/, where
+// they must match the agreed tests.
+const stepFiles = globSync(['features/steps/**/*.{mts,ts}', 'test/acceptance/**/*.steps.{mts,ts}']);
 
 // Loaded before the step files in every project that runs feature files. Its wrapper around Given,
 // When and Then refuses a regular expression with a capturing group inside another and fails a
@@ -27,13 +27,23 @@ const stepFiles = globSync([
 // test/support/step-scope.mts.
 const stepScope = './test/support/step-scope.mts';
 
-// Feature files are written as *.feature. A file named *.feature.md, or *.feature in another letter
-// case, would match none of the patterns below and never run, so the run stops when one exists.
-const unrunFeatureFiles = globSync(['features/**/*', 'test/acceptance/**/*']).filter(
-	(file) => /\.feature(\.md)?$/i.test(file) && !file.endsWith('.feature'),
-);
-if (unrunFeatureFiles.length > 0) {
-	throw new Error(`Feature files are written as *.feature, and these would not run: ${unrunFeatureFiles.join(', ')}`);
+// The setup files of a project that runs feature files, with what step-scope.mts is given. An empty
+// ownDirectory stands for the project of features/.
+function featureProject(ownDirectory: string) {
+	const files = projectStepFiles(stepFiles, ownDirectory).map((file) => `./${file}`);
+	const provide = { stepFileCount: files.length };
+	return {
+		setupFiles: [networkGuard, stepScope, ...files],
+		provide: ownDirectory === '' ? provide : { ...provide, ownStepDirectory: ownDirectory },
+	};
+}
+
+// Feature files are written as *.feature. A file under features/ or test/acceptance/ named
+// *.feature.md, or *.feature in another letter case, would match none of the patterns below and
+// never run, so the run stops when one exists.
+const unrun = unrunFeatureFiles(globSync(['features/**/*', 'test/acceptance/**/*']));
+if (unrun.length > 0) {
+	throw new Error(`Feature files are written as *.feature, and these would not run: ${unrun.join(', ')}`);
 }
 
 // The directories under test/acceptance/ that hold feature files. The feature files of each run
@@ -82,16 +92,14 @@ export default defineConfig({
 				test: {
 					name: 'features',
 					include: ['features/**/*.feature', 'test/acceptance/*.feature'],
-					setupFiles: [networkGuard, stepScope, ...stepFiles],
-					provide: { stepFileCount: stepFiles.length },
+					...featureProject(''),
 				},
 			},
 			...acceptanceDirectories.map((directory) => ({
 				test: {
 					name: `features ${directory}`,
 					include: [`test/acceptance/${directory}/**/*.feature`],
-					setupFiles: [networkGuard, stepScope, ...stepFiles],
-					provide: { ownStepDirectory: `test/acceptance/${directory}/`, stepFileCount: stepFiles.length },
+					...featureProject(`test/acceptance/${directory}/`),
 				},
 			})),
 		],
