@@ -6,8 +6,11 @@
 #   feature_has_marker <text>        for the text of a .feature file
 #   code_has_marker <text>           for the text of a .ts, .mts, .js, .mjs, .cts or .cjs test file
 #   code_has_dynamic_import <text>   for the text of a .ts file under nodes/ or credentials/
+#   code_outside_imports <path> <text>   for the text of the .ts file <path> under nodes/ or
+#                                        credentials/
 #
-# Each returns 0 when the text holds what it looks for and 1 when it does not.
+# The first three return 0 when the text holds what they look for and 1 when it does not. The
+# last prints what it finds.
 
 # A scenario tag that skips, focuses or postpones a scenario, expects it to fail, or lets it carry
 # on after a failed step.
@@ -35,10 +38,9 @@ _bound_names() {
 #
 # only counts on one of Vitest's test functions (it, test, describe, suite, bench) or a name the
 # same file binds to one of them, directly or after other modifiers: it.only, it.concurrent.only,
-# it['only'] and spec.only after "import { it as spec }". On any other object, such as a helper
-# method named only, it is not a marker here. A focused test that this check does not see, such
-# as one on a test function that a helper returns, still fails the run, because vitest.config.mts
-# sets allowOnly to false.
+# it['only'] and spec.only after "import { it as spec }". A helper method named only, as in
+# parameters.only('Forecast Type'), is accepted here. vitest.config.mts sets allowOnly to false,
+# so the run fails on any focused test.
 #
 # The Jasmine names xit, xtest, xdescribe, fit and fdescribe count wherever they are called.
 code_has_marker() {
@@ -79,20 +81,70 @@ code_has_marker() {
 	grep -qE '(^|[^A-Za-z0-9_$.])(xit|xtest|xdescribe|fit|fdescribe)[[:space:]]*\(' <<<"$text"
 }
 
+# The checks on the code under nodes/ and credentials/ read the text with each line break turned
+# into the byte 001, so that a line comment can be told apart. Between two words of a statement
+# they allow anything other than a printable character (spaces, line breaks and every byte of a
+# non-ASCII character such as a no-break space), block comments and line comments.
+_eol=$'\001'
+_gap="([^!-~]|/\\*([^*]|\\*+[^*/])*\\*+/|//[^${_eol}]*${_eol})*"
+
 # A dynamic import: the word import followed by an opening parenthesis, with any spaces, line
-# breaks and comments between them. A name built at run time escapes the lint rule that refuses
-# imports of packages such as vitest and quickpickle, so the code under nodes/ and credentials/
-# imports with static import statements only. Lint already refuses a call of eval or Function by
-# name, require(), an import of node:module (which holds createRequire) and the globals process and
-# globalThis (which lead to getBuiltinModule), so this check leaves those to lint. Neither lint nor
-# this check sees eval or the Function constructor reached in another way, such as (0, eval) or
-# through the constructor property of a function. A method named import is refused as well.
+# breaks and comments between them. A method named import counts as well. The code under nodes/
+# and credentials/ imports with import statements only. Lint refuses there import statements of
+# packages such as vitest and quickpickle, eval(...), Function(...), new Function(...), require(),
+# an import of node:module and the globals process and globalThis, so this check leaves those to
+# lint.
 code_has_dynamic_import() {
-	local eol=$'\001' text gap
-	# Line breaks become a byte that is not a space, so that a line comment can be told apart.
-	text=$(tr '\n' '\001' <<<"$1")
-	# Anything other than a printable character (spaces, line breaks and every byte of a non-ASCII
-	# character such as a no-break space), a block comment or a line comment.
-	gap="([^!-~]|/\\*([^*]|\\*+[^*/])*\\*+/|//[^${eol}]*${eol})*"
-	LC_ALL=C grep -qE "(^|[^A-Za-z0-9_\$])import${gap}\\(" <<<"$text"
+	LC_ALL=C grep -qE "(^|[^A-Za-z0-9_\$])import${_gap}\\(" <<<"$(tr '\n' '\001' <<<"$1")"
+}
+
+# The path <path> with its . and .. parts worked out, or ../ when it climbs above the top folder.
+_normal_path() {
+	local part
+	local -a parts kept=()
+	IFS=/ read -ra parts <<<"$1"
+	for part in "${parts[@]}"; do
+		case "$part" in
+			'' | .) ;;
+			..)
+				if [ "${#kept[@]}" -eq 0 ]; then
+					echo '../'
+					return
+				fi
+				unset 'kept[-1]'
+				;;
+			*) kept+=("$part") ;;
+		esac
+	done
+	local IFS=/
+	echo "${kept[*]}"
+}
+
+# The module names in the import and export statements of <text>, the text of the file <path>
+# under nodes/ or credentials/, that lead outside those two folders. Prints one a line. A relative
+# name must lead, once ./ and ../ are worked out, to a file under nodes/ or credentials/ or to
+# package.json at the top. An absolute path, a name starting with #, and an address such as file:
+# or data: are refused. Built-in modules (node:) and package names are left to the lint rule
+# @n8n/community-nodes/no-restricted-imports.
+code_outside_imports() {
+	local path=$1 name target
+	while IFS= read -r name; do
+		case "$name" in
+			./* | ../* | . | ..)
+				target=$(_normal_path "${path%/*}/$name")
+				case "$target" in
+					nodes | nodes/* | credentials | credentials/* | package.json) ;;
+					*) echo "$name" ;;
+				esac
+				;;
+			node:*) ;;
+			/* | \#*) echo "$name" ;;
+			*)
+				if [[ "$name" =~ ^[A-Za-z][A-Za-z0-9+.-]*: ]]; then
+					echo "$name"
+				fi
+				;;
+		esac
+	done < <(LC_ALL=C grep -oE "(^|[^A-Za-z0-9_\$.])(from|import)${_gap}['\"][^'\"]*['\"]" <<<"$(tr '\n' '\001' <<<"$2")" |
+		sed -E "s/.*['\"]([^'\"]*)['\"]\$/\\1/")
 }

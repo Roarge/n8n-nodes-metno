@@ -48,6 +48,21 @@ expect_node_code() {
 	fi
 }
 
+# expect_node_imports <refused|accepted> <description> <path> <text>
+expect_node_imports() {
+	local expected=$1 description=$2 path=$3 text=$4 actual=accepted
+	if [ -n "$(code_outside_imports "$path" "$text")" ]; then
+		actual=refused
+	fi
+	total=$((total + 1))
+	if [ "$actual" = "$expected" ]; then
+		echo "ok     $expected: $description"
+	else
+		echo "WRONG  $actual, should be $expected: $description"
+		wrong=$((wrong + 1))
+	fi
+}
+
 # expect_path <refused|accepted> <description> <path> <issue-key>
 expect_path() {
 	local expected=$1 description=$2 path=$3 key=$4 actual=accepted
@@ -116,12 +131,11 @@ expect refused code 'xdescribe' "xdescribe('group', () => {});"
 expect refused code 'fit' "fit('runs alone', () => {});"
 expect refused code 'fdescribe' "fdescribe('group', () => {});"
 
-# The same words elsewhere. only on another object is left to allowOnly in vitest.config.mts,
-# which fails the run on a focused test.
+# The same words elsewhere, such as a helper method named only. vitest.config.mts sets allowOnly
+# to false, so the run fails on any focused test.
 expect accepted code 'helper call parameters.only' "const forecastType = parameters.only('Forecast Type');"
 expect accepted code 'helper method only defined in a class' $'class ShownParameters {\n\tonly(displayName: string): NodeProperty {\n\t\treturn this.shown(displayName)[0];\n\t}\n}'
 expect accepted code 'helper call this.only' 'const property = this.only(displayName);'
-expect accepted code 'only on a test function a helper returns, left to allowOnly' "makeTest().only('x', () => {});"
 expect accepted code 'plain tests' $'import { describe, expect, it } from \'vitest\';\ndescribe(\'group\', () => {\n\tit(\'works\', () => {\n\t\texpect(1).toBe(1);\n\t});\n});'
 expect accepted code 'names ending in it or test' 'submit.only(); latest.only(); split.only();'
 expect accepted code 'longer marker names' 'test.skipIfMissing(); it.onlyOnce(); list.todos();'
@@ -224,6 +238,32 @@ expect_node_code accepted 'a side-effect import followed by a call' $'import \'.
 expect_node_code accepted 'longer names holding import' 'const important = reimport(1) + imports(2);'
 expect_node_code accepted 'import.meta' 'const here = import.meta.url;'
 
+# Imports in the code under nodes/ and credentials/ that leave those two folders.
+credentials=credentials/contact.ts
+node=nodes/MetNorwayWeather/credential.ts
+expect_node_imports refused 'a bare import of ../lib/lift' "$credentials" "import '../lib/lift';"
+expect_node_imports refused 'a bare import of ../test/helpers/lift' "$credentials" "import '../test/helpers/lift';"
+expect_node_imports refused 'import from in double quotes' "$node" 'import { lift } from "../../lib/lift";'
+expect_node_imports refused 'import type' "$credentials" "import type { Lift } from '../lib/lift';"
+expect_node_imports refused 'export * from' "$credentials" "export * from '../lib/lift';"
+expect_node_imports refused 'export { } from' "$node" "export { lift } from '../../test/helpers/lift';"
+expect_node_imports refused 'an import list over several lines' "$credentials" $'import {\n\tlift,\n\tload,\n} from \'../lib/lift\';'
+expect_node_imports refused 'a block comment before the name' "$credentials" "import /* load */ '../lib/lift';"
+expect_node_imports refused 'a line comment before the name' "$credentials" $'export * from // load\n\'../lib/lift\';'
+expect_node_imports refused 'a path through ./ and ..' "$credentials" "import './../lib/lift';"
+expect_node_imports refused 'a path above the top folder' "$credentials" "import '../../lift';"
+expect_node_imports refused 'an absolute path' "$credentials" "import '/w/lib/lift';"
+expect_node_imports refused 'a file: address' "$credentials" "import 'file:///w/lib/lift.ts';"
+expect_node_imports refused 'a data: address' "$credentials" "import 'data:text/javascript,export default 1';"
+expect_node_imports refused 'a subpath import' "$credentials" "import '#lift';"
+expect_node_imports accepted 'the imports of the node on main' nodes/MetNorwayWeather/MetNorwayWeather.node.ts $'import type { INodeType } from \'n8n-workflow\';\nimport { NodeOperationError } from \'n8n-workflow\';\nimport { roundAltitude } from \'./altitude\';\nimport { checkContact } from \'../../credentials/contact\';'
+expect_node_imports accepted 'package.json from credentials/, as on main' credentials/userAgent.ts "import packageJson from '../package.json';"
+expect_node_imports accepted 'a re-export inside nodes/' "$node" "export * from './transport';"
+expect_node_imports accepted 'a path that leaves and comes back' "$credentials" "import { x } from '../lib/../credentials/x';"
+expect_node_imports accepted 'a JSON file of the node' "$node" "import codex from './MetNorwayWeather.node.json';"
+expect_node_imports accepted 'the word from in a message' "$node" "throw new Error('Data from \"MET Norway\" could not be read');"
+expect_node_imports accepted 'a built-in module, which lint checks' "$credentials" "import https from 'node:https';"
+
 # End to end: pr-guard.sh on commits of a temporary repository, with the tag tests/ZZ-1/v1 on the
 # base. No network is needed, and the repository is removed when the script ends. Settings of the
 # machine are not read, and the commit identity is set in the temporary repository only.
@@ -300,6 +340,11 @@ expect_guard refused 'a changed file in the agreed directory' "$(commit 'Agreed 
 git -C "$repo" checkout -q --detach "$base"
 put credentials/Sample.credentials.ts "void import(['quick', 'pickle'].join(''));"
 expect_guard refused 'a dynamic import under credentials/' "$(commit 'Dynamic import')" '::error::credentials/Sample.credentials.ts:'
+
+git -C "$repo" checkout -q --detach "$base"
+put lib/lift.ts "void import(['quick', 'pickle'].join(''));"
+put credentials/Sample.credentials.ts $'import \'../lib/lift\';\nexport const sample = 1;'
+expect_guard refused 'an import from credentials/ of a module outside nodes/ and credentials/' "$(commit 'Outside import')" '::error::credentials/Sample.credentials.ts:'
 
 git -C "$repo" checkout -q --detach "$base"
 ln -s ../credentials/Sample.credentials.ts "$repo/test/link.mts"
