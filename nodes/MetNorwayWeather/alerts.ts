@@ -1,0 +1,78 @@
+// Builds the query of Weather Alert Get Many and turns its answer into simplified items, one per
+// feature in MET's order (R-AL-01, R-AL-04, R-AL-06, R-OUT-10, R-OUT-11). Each property of the
+// feature is kept as MET sent it, except resources, altitude_above_sea_level and
+// ceiling_above_sea_level (R-AL-06). The language, the alert period and the CAP link are copied
+// from the top level of the answer, from when.interval and from the application/xml resource.
+
+import type { IDataObject } from 'n8n-workflow';
+
+// Properties that a simplified alert item leaves out (R-AL-04, R-AL-06).
+const leftOut = new Set(['resources', 'altitude_above_sea_level', 'ceiling_above_sea_level']);
+
+function isObject(value: unknown): value is Record<string, unknown> {
+	return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+/**
+ * The query string for a Get Many request, from the pairs given in the order they are to be
+ * sent. Each name and value is percent-encoded.
+ */
+export function alertQuery(pairs: Array<[string, string]>): string {
+	return pairs
+		.map(([name, value]) => `${encodeURIComponent(name)}=${encodeURIComponent(value)}`)
+		.join('&');
+}
+
+/**
+ * Returns one simplified item for each feature of a current.json answer, without `source`. With
+ * includeGeometry the item also holds the feature's geometry unchanged. An answer with no
+ * features gives no items. Throws when the answer has no list of features.
+ */
+export function simplifyAlerts(body: unknown, includeGeometry: boolean): IDataObject[] {
+	if (!isObject(body) || !Array.isArray(body.features)) {
+		throw new Error('The answer from MET Norway has no list of alerts');
+	}
+	const lang = body.lang;
+
+	return (body.features as unknown[]).map((feature) => {
+		if (!isObject(feature) || !isObject(feature.properties)) {
+			throw new Error('The answer from MET Norway has an alert without properties');
+		}
+		const item: IDataObject = {};
+		for (const [key, value] of Object.entries(feature.properties)) {
+			if (!leftOut.has(key)) {
+				item[key] = value as IDataObject[string];
+			}
+		}
+		if (lang !== undefined) {
+			item.lang = lang as IDataObject[string];
+		}
+
+		const interval = isObject(feature.when) ? feature.when.interval : undefined;
+		if (Array.isArray(interval)) {
+			item.intervalStart = interval[0] as IDataObject[string];
+			item.intervalEnd = interval[1] as IDataObject[string];
+		}
+
+		const capUrl = capResourceUri(feature.properties.resources);
+		if (capUrl !== undefined) {
+			item.capUrl = capUrl;
+		}
+
+		if (includeGeometry) {
+			item.geometry = feature.geometry as IDataObject[string];
+		}
+		return item;
+	});
+}
+
+// The uri of the first application/xml resource, which is the CAP file. Undefined when there is none.
+function capResourceUri(resources: unknown): string | undefined {
+	if (!Array.isArray(resources)) {
+		return undefined;
+	}
+	const cap = resources.find(
+		(resource) => isObject(resource) && resource.mimeType === 'application/xml',
+	);
+	return isObject(cap) && typeof cap.uri === 'string' ? cap.uri : undefined;
+}
