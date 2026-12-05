@@ -1,9 +1,11 @@
-// The MET Norway Weather node. Its first resource is Forecast with the operation Get, which asks
+// The MET Norway Weather node. Its resource Forecast has the operation Get, which asks
 // Locationforecast for a point and gives MET's answer unchanged (R-FC-01, R-REQ-03, R-OUT-02,
-// R-UI-01). The request is sent through createMetRequester, after the Contact and the
-// coordinates have been checked.
+// R-UI-01). Its resource Sun and Moon has the operations Get Sun Events and Get Moon Events, which
+// ask Sunrise for a point, an optional Date and an optional Offset (R-SM-01, R-SM-02). Its resource
+// Ocean Forecast has the operation Get, which asks Oceanforecast for a point (R-OC-01). The request
+// is sent through createSpacedRequest, after the Contact and the inputs have been checked.
 
-import { NodeConnectionTypes, NodeOperationError } from 'n8n-workflow';
+import { NodeApiError, NodeConnectionTypes } from 'n8n-workflow';
 import type {
 	IDataObject,
 	IExecuteFunctions,
@@ -14,19 +16,34 @@ import type {
 	INodeTypeDescription,
 } from 'n8n-workflow';
 import { prepareAltitude } from './altitude';
+import { statusError, stopsRequests, unreadableResponseError, unrecognisedPathError } from './errors';
 import { prepareCoordinates } from './coordinates';
+import { prepareDate } from './date';
 import { credentialType, getContact } from './credential';
+import { nowcastCoverage, simplifyNowcast } from './nowcast';
+import { isInlandAnswer, oceanCoverage, oceanInlandError, oceanProduct, simplifyOcean } from './ocean';
+import { prepareOffset } from './offset';
 import { simplifyForecast } from './simplify';
-import { createMetRequester } from './transport';
+import { simplifySunMoon, type SunMoonOperation } from './sunMoon';
+import { simplifySubseasonal, subseasonalCoverage, subseasonalProduct } from './subseasonal';
+import { prepareHarbour, readTideTable, tidePath, tideProduct, unreadableError } from './tide';
+import { buildSource, creditSource, oceanItemSource, sunMoonSource, withStatusWarning } from './source';
+import { createSpacedRequest } from './transport';
 
 // Statuses that give a body with data (R-OUT-02). Other statuses are reported by ROA-21.
 const bodyStatuses = [200, 203];
 
-// The credit and licence that go with the data (R-OUT-05). Other fields of source are ROA-13.
-const source = {
-	attribution: 'Data from MET Norway',
-	licenceUrl: 'https://api.met.no/license_data.html',
-};
+// Successful statuses whose HTML answer is refused, not read as data (R-ER-08). 204 is included
+// because R-ER-08 names it.
+const htmlStatuses = [200, 203, 204];
+
+// The item that Continue On Fail gives for an error, paired with its input item (R-ER-11).
+function errorItem(error: Error, itemIndex: number): INodeExecutionData {
+	return { json: { error: error.message }, pairedItem: { item: itemIndex } };
+}
+
+// The product of Locationforecast, as R-OUT-04 names it in source.
+const forecastProduct = 'locationforecast/2.0';
 
 export class MetNorwayWeather implements INodeType {
 	description: INodeTypeDescription = {
@@ -60,8 +77,48 @@ export class MetNorwayWeather implements INodeType {
 						name: 'Forecast',
 						value: 'forecast',
 					},
+					{
+						name: 'Nowcast',
+						value: 'nowcast',
+					},
+					{
+						name: 'Ocean Forecast',
+						value: 'oceanForecast',
+					},
+					{
+						name: 'Subseasonal Forecast',
+						value: 'subseasonalForecast',
+					},
+					{
+						name: 'Sun and Moon',
+						value: 'sunAndMoon',
+					},
+					{
+						name: 'Tide',
+						value: 'tide',
+					},
 				],
 				default: 'forecast',
+			},
+			{
+				displayName: 'Operation',
+				name: 'operation',
+				type: 'options',
+				noDataExpression: true,
+				displayOptions: {
+					show: {
+						resource: ['subseasonalForecast'],
+					},
+				},
+				options: [
+					{
+						name: 'Get',
+						value: 'get',
+						action: 'Get a subseasonal forecast for a location',
+						description: 'Get the daily outlook for the coming weeks, with 24-hour and 7-day values',
+					},
+				],
+				default: 'get',
 			},
 			{
 				displayName: 'Operation',
@@ -79,6 +136,92 @@ export class MetNorwayWeather implements INodeType {
 						value: 'get',
 						action: 'Get a forecast for a location',
 						description: 'Get the forecast for a latitude and longitude',
+					},
+				],
+				default: 'get',
+			},
+			{
+				displayName: 'Operation',
+				name: 'operation',
+				type: 'options',
+				noDataExpression: true,
+				displayOptions: {
+					show: {
+						resource: ['nowcast'],
+					},
+				},
+				options: [
+					{
+						name: 'Get',
+						value: 'get',
+						action: 'Get a nowcast for a location',
+						description: 'Get the nowcast for a latitude and longitude, in five-minute steps',
+					},
+				],
+				default: 'get',
+			},
+			{
+				displayName: 'Operation',
+				name: 'operation',
+				type: 'options',
+				noDataExpression: true,
+				displayOptions: {
+					show: {
+						resource: ['oceanForecast'],
+					},
+				},
+				options: [
+					{
+						name: 'Get',
+						value: 'get',
+						action: 'Get an ocean forecast for a location',
+						description: 'Get the waves, sea temperature and currents for a point at sea',
+					},
+				],
+				default: 'get',
+			},
+			{
+				displayName: 'Operation',
+				name: 'operation',
+				type: 'options',
+				noDataExpression: true,
+				displayOptions: {
+					show: {
+						resource: ['sunAndMoon'],
+					},
+				},
+				options: [
+					{
+						name: 'Get Sun Events',
+						value: 'sun',
+						action: 'Get sun events for a location and date',
+						description: 'Get the sunrise, sunset and solar noon and midnight',
+					},
+					{
+						name: 'Get Moon Events',
+						value: 'moon',
+						action: 'Get moon events for a location and date',
+						description: 'Get the moonrise, moonset and high and low moon',
+					},
+				],
+				default: 'sun',
+			},
+			{
+				displayName: 'Operation',
+				name: 'operation',
+				type: 'options',
+				noDataExpression: true,
+				displayOptions: {
+					show: {
+						resource: ['tide'],
+					},
+				},
+				options: [
+					{
+						name: 'Get',
+						value: 'get',
+						action: 'Get a tide forecast for a harbour',
+						description: 'Get the water level forecast for a harbour, in ten-minute steps',
 					},
 				],
 				default: 'get',
@@ -114,8 +257,8 @@ export class MetNorwayWeather implements INodeType {
 				type: 'options',
 				displayOptions: {
 					show: {
-						resource: ['forecast'],
-						operation: ['get'],
+						resource: ['forecast', 'nowcast', 'oceanForecast', 'subseasonalForecast', 'sunAndMoon', 'tide'],
+						operation: ['get', 'sun', 'moon'],
 					},
 				},
 				options: [
@@ -123,7 +266,7 @@ export class MetNorwayWeather implements INodeType {
 						name: 'Simplified',
 						value: 'simplified',
 						description:
-							'One item per time step, with each value named by its path and its unit in units',
+							'Forecast, Nowcast, Ocean Forecast and Subseasonal Forecast: one item per time step, with each value named by its path and its unit in units. Sun and Moon: four items, one per event. Tide: one item per row of the table.',
 					},
 					{
 						name: 'Raw',
@@ -135,14 +278,27 @@ export class MetNorwayWeather implements INodeType {
 				description: 'The form of the output items',
 			},
 			{
+				displayName: 'Harbour',
+				name: 'harbour',
+				type: 'string',
+				required: true,
+				displayOptions: {
+					show: {
+						resource: ['tide'],
+						operation: ['get'],
+					},
+				},
+				default: '',
+			},
+			{
 				displayName: 'Latitude',
 				name: 'latitude',
 				type: 'string',
 				required: true,
 				displayOptions: {
 					show: {
-						resource: ['forecast'],
-						operation: ['get'],
+						resource: ['forecast', 'nowcast', 'oceanForecast', 'subseasonalForecast', 'sunAndMoon'],
+						operation: ['get', 'sun', 'moon'],
 					},
 				},
 				default: '',
@@ -156,8 +312,8 @@ export class MetNorwayWeather implements INodeType {
 				required: true,
 				displayOptions: {
 					show: {
-						resource: ['forecast'],
-						operation: ['get'],
+						resource: ['forecast', 'nowcast', 'oceanForecast', 'subseasonalForecast', 'sunAndMoon'],
+						operation: ['get', 'sun', 'moon'],
 					},
 				},
 				default: '',
@@ -170,7 +326,7 @@ export class MetNorwayWeather implements INodeType {
 				type: 'string',
 				displayOptions: {
 					show: {
-						resource: ['forecast'],
+						resource: ['forecast', 'nowcast', 'subseasonalForecast'],
 						operation: ['get'],
 					},
 				},
@@ -179,6 +335,30 @@ export class MetNorwayWeather implements INodeType {
 				description:
 					'Altitude in metres, rounded to whole metres. Leave empty to send no altitude.',
 			},
+			{
+				displayName: 'Date',
+				name: 'date',
+				type: 'string',
+				displayOptions: {
+					show: {
+						resource: ['sunAndMoon'],
+						operation: ['sun', 'moon'],
+					},
+				},
+				default: '',
+			},
+			{
+				displayName: 'Offset',
+				name: 'offset',
+				type: 'string',
+				displayOptions: {
+					show: {
+						resource: ['sunAndMoon'],
+						operation: ['sun', 'moon'],
+					},
+				},
+				default: '',
+			},
 		],
 	};
 
@@ -186,46 +366,201 @@ export class MetNorwayWeather implements INodeType {
 		const node = this.getNode();
 		const items = this.getInputData();
 		const returnData: INodeExecutionData[] = [];
+		// Set by a 403 or 429: no further request is sent in this execution (R-ER-12).
+		let stopped: NodeApiError | undefined;
+		// One requester for the whole execution, so the requests of all items share one spacing
+		// (R-REQ-04).
+		const send = (options: IHttpRequestOptions): Promise<IN8nHttpFullResponse> =>
+			this.helpers.httpRequestWithAuthentication.call(
+				this,
+				credentialType,
+				options,
+			) as Promise<IN8nHttpFullResponse>;
+		const request = createSpacedRequest(send);
 
 		for (let itemIndex = 0; itemIndex < items.length; itemIndex++) {
+			if (stopped !== undefined) {
+				returnData.push(errorItem(stopped, itemIndex));
+				continue;
+			}
+
 			// The Contact is checked before every request (R-ID-07).
 			const contact = await getContact(this);
-			const detail = String(this.getNodeParameter('detail', itemIndex, 'compact'));
+			const resource = String(this.getNodeParameter('resource', itemIndex, 'forecast'));
 			const output = String(this.getNodeParameter('output', itemIndex, 'raw'));
-			const coordinates = prepareCoordinates(
-				node,
-				this.getNodeParameter('latitude', itemIndex) as string,
-				this.getNodeParameter('longitude', itemIndex) as string,
-			);
-			const altitude = prepareAltitude(node, this.getNodeParameter('altitude', itemIndex, '') as string);
+			// Latitude and Longitude are read only by the resources that take them.
+			const coordinatesOf = () =>
+				prepareCoordinates(
+					node,
+					this.getNodeParameter('latitude', itemIndex) as string,
+					this.getNodeParameter('longitude', itemIndex) as string,
+				);
 
-			let query = `lat=${coordinates.latitude}&lon=${coordinates.longitude}`;
-			if (altitude !== undefined) {
-				query += `&altitude=${altitude}`;
+			let path: string;
+			let simplify: (body: unknown) => IDataObject[];
+			if (resource === 'tide') {
+				// The Harbour is trimmed, lower-cased and sent percent-encoded as UTF-8 (R-TD-01).
+				const harbour = prepareHarbour(node, String(this.getNodeParameter('harbour', itemIndex, '')));
+				path = tidePath(harbour);
+				simplify = (body) => readTideTable(body)?.items ?? [];
+			} else if (resource === 'sunAndMoon') {
+				const coordinates = coordinatesOf();
+				// Date and Offset are checked before any request (R-SM-01, R-SM-02).
+				const operation = String(this.getNodeParameter('operation', itemIndex, 'sun')) as SunMoonOperation;
+				const date = prepareDate(node, String(this.getNodeParameter('date', itemIndex, '')));
+				const offset = String(this.getNodeParameter('offset', itemIndex, ''));
+				let query = `lat=${coordinates.latitude}&lon=${coordinates.longitude}`;
+				if (date !== undefined) {
+					query += `&date=${date}`;
+				}
+				if (offset !== '') {
+					query += `&offset=${prepareOffset(node, offset)}`;
+				}
+				path = `/sunrise/3.0/${operation}?${query}`;
+				simplify = (body) => simplifySunMoon(body, operation);
+			} else if (resource === 'oceanForecast') {
+				// Ocean Forecast takes latitude and longitude only (R-OC-01). The rounded coordinates
+				// are also the requested ones that a snapped item reports (R-OC-03).
+				const coordinates = coordinatesOf();
+				path = `/oceanforecast/2.0/complete?lat=${coordinates.latitude}&lon=${coordinates.longitude}`;
+				simplify = (body) =>
+					simplifyOcean(body, {
+						latitude: Number(coordinates.latitude),
+						longitude: Number(coordinates.longitude),
+					});
+			} else if (resource === 'nowcast') {
+				// Nowcast has one product, complete, and takes the same optional altitude (R-NC-01).
+				const coordinates = coordinatesOf();
+				const altitude = prepareAltitude(node, this.getNodeParameter('altitude', itemIndex, '') as string);
+				let query = `lat=${coordinates.latitude}&lon=${coordinates.longitude}`;
+				if (altitude !== undefined) {
+					query += `&altitude=${altitude}`;
+				}
+				path = `/nowcast/2.0/complete?${query}`;
+				simplify = (body) => simplifyNowcast(body);
+			} else if (resource === 'subseasonalForecast') {
+				// Subseasonal Forecast takes the same optional altitude as Nowcast (R-SS-01).
+				const coordinates = coordinatesOf();
+				const altitude = prepareAltitude(node, this.getNodeParameter('altitude', itemIndex, '') as string);
+				let query = `lat=${coordinates.latitude}&lon=${coordinates.longitude}`;
+				if (altitude !== undefined) {
+					query += `&altitude=${altitude}`;
+				}
+				path = `/subseasonal/1.0/complete?${query}`;
+				simplify = (body) => simplifySubseasonal(body);
+			} else {
+				const coordinates = coordinatesOf();
+				const detail = String(this.getNodeParameter('detail', itemIndex, 'compact'));
+				const altitude = prepareAltitude(node, this.getNodeParameter('altitude', itemIndex, '') as string);
+				let query = `lat=${coordinates.latitude}&lon=${coordinates.longitude}`;
+				if (altitude !== undefined) {
+					query += `&altitude=${altitude}`;
+				}
+				path = `/locationforecast/2.0/${detail}?${query}`;
+				simplify = (body) => simplifyForecast(body);
 			}
-			const path = `/locationforecast/2.0/${detail}?${query}`;
 
-			const send = (options: IHttpRequestOptions): Promise<IN8nHttpFullResponse> =>
-				this.helpers.httpRequestWithAuthentication.call(
-					this,
-					credentialType,
-					options,
-				) as Promise<IN8nHttpFullResponse>;
-			const response = await createMetRequester(send, contact)(path);
+			const response = await request(path, contact);
+
+			// A redirect that was not followed, or an HTML page given as a success, is not MET's data
+			// (R-REQ-06, R-ER-08). A failing status with an HTML body is still a status error.
+			if (response.redirectRefused === true || (htmlStatuses.includes(response.statusCode) && response.html === true)) {
+				const error = unrecognisedPathError(node, itemIndex);
+				if (!this.continueOnFail()) {
+					throw error;
+				}
+				returnData.push(errorItem(error, itemIndex));
+				continue;
+			}
 
 			if (!bodyStatuses.includes(response.statusCode)) {
-				throw new NodeOperationError(
-					node,
-					`MET Norway answered with status ${response.statusCode}`,
-					{ itemIndex },
-				);
+				const area =
+					resource === 'sunAndMoon'
+						? { resource: 'Sun and Moon' }
+						: resource === 'nowcast'
+							? { resource: 'Nowcast', coverage: nowcastCoverage }
+							: resource === 'subseasonalForecast'
+								? { resource: 'Subseasonal Forecast', coverage: subseasonalCoverage }
+								: resource === 'oceanForecast'
+								? { resource: 'Ocean Forecast', coverage: oceanCoverage }
+								: resource === 'tide'
+									? { resource: 'Tide' }
+									: { resource: 'Forecast' };
+				const error = statusError(node, response, { ...area, itemIndex });
+				if (stopsRequests(response.statusCode)) {
+					stopped = error;
+				}
+				if (!this.continueOnFail()) {
+					throw error;
+				}
+				returnData.push(errorItem(error, itemIndex));
+				continue;
 			}
 
+			// A 200 or 203 body that is cut off or is not JSON is unreadable (R-ER-09).
+			if (response.unreadable === true) {
+				const error = unreadableResponseError(node, itemIndex);
+				if (!this.continueOnFail()) {
+					throw error;
+				}
+				returnData.push(errorItem(error, itemIndex));
+				continue;
+			}
+
+			// A Tide body that cannot be read is an error in both outputs, never numbers from the wrong
+			// columns (R-TD-05, R-ER-09).
+			if (resource === 'tide' && readTideTable(response.body) === undefined) {
+				const error = unreadableError(node, itemIndex);
+				if (!this.continueOnFail()) {
+					throw error;
+				}
+				returnData.push(errorItem(error, itemIndex));
+				continue;
+			}
+
+			// The source of a Forecast item is built from the answer as it was received (R-OUT-04).
+			// Nowcast items keep the credit alone until their product is given (ROA-13 decision 3).
+			// An Ocean Forecast item gets the same source as the Forecast items (R-OUT-04), and so
+			// does a Tide item, with the product tidalwater/1.1.
+			const product =
+				resource === 'forecast'
+					? forecastProduct
+					: resource === 'oceanForecast'
+						? oceanProduct
+						: resource === 'tide'
+							? tideProduct
+							: resource === 'subseasonalForecast'
+								? subseasonalProduct
+								: undefined;
+			const source =
+				product === undefined
+					? creditSource
+					: buildSource({
+							receivedAt: response.receivedAt,
+							headers: response.headers,
+							product,
+						});
+
 			if (output === 'simplified') {
-				// One item per time step, each with the same source as the raw item (R-FC-02).
-				for (const item of simplifyForecast(response.body)) {
+				// A point on land gets MET's answer with no time steps, which is an input error here
+				// (R-OC-02). Raw output keeps the answer as it is.
+				if (resource === 'oceanForecast' && isInlandAnswer(response.body)) {
+					throw oceanInlandError(node, itemIndex);
+				}
+				// One item per time step or per event, each with the same source as the raw item
+				// (R-FC-02, R-SM-03). A Sun or Moon item holds the derived timeUtc, so its source
+				// names it, and an Ocean Forecast item names the derived snapped (R-OUT-06).
+				const itemSource = withStatusWarning(
+					resource === 'sunAndMoon'
+						? sunMoonSource
+						: resource === 'oceanForecast'
+							? oceanItemSource(source)
+							: source,
+					response.statusCode,
+				);
+				for (const item of simplify(response.body)) {
 					returnData.push({
-						json: { ...item, source },
+						json: { ...item, source: structuredClone(itemSource) },
 						pairedItem: { item: itemIndex },
 					});
 				}
@@ -233,7 +568,7 @@ export class MetNorwayWeather implements INodeType {
 				returnData.push({
 					json: {
 						data: response.body as IDataObject,
-						source,
+						source: withStatusWarning({ ...source }, response.statusCode),
 					},
 					pairedItem: { item: itemIndex },
 				});

@@ -6,7 +6,7 @@ import type { IHttpRequestOptions, IN8nHttpFullResponse } from 'n8n-workflow';
 import { deflateRawSync, deflateSync, gzipSync } from 'node:zlib';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildUserAgent } from '../credentials/userAgent.ts';
-import { createMetRequester } from '../nodes/MetNorwayWeather/transport.ts';
+import { createMetRequester, createSpacedRequest } from '../nodes/MetNorwayWeather/transport.ts';
 
 const contact = 'https://vaerlogg.no/kontakt';
 const base = 'https://api.met.no/weatherapi';
@@ -183,5 +183,16 @@ describe('createMetRequester', () => {
 		await next;
 
 		expect(fake.starts).toEqual([0, 0]);
+	});
+
+	it('spaces requests of one execution 200 ms apart across different input items', async () => {
+		const fake = fakeSend([{ headers: {}, body: Buffer.alloc(0) }]);
+		const request = createSpacedRequest(fake.send);
+		const first = request(path, contact);
+		const second = request(path + '&x=1', contact);
+		await vi.runAllTimersAsync();
+		await Promise.all([first, second]);
+
+		expect(fake.starts).toEqual([0, 200]);
 	});
 });

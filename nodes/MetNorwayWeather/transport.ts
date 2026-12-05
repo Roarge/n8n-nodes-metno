@@ -13,30 +13,59 @@ const metBase = 'https://api.met.no/weatherapi';
 // node at a quarter of MET's limit of 20 requests a second.
 const minimumStartGapMs = 200;
 
+// Statuses that give a redirect the node may follow (R-REQ-06). It needs a Location header too.
+const redirectStatuses = [301, 302, 303, 307, 308];
+
+// Most redirects followed for one request (R-REQ-06). A fourth redirect is refused.
+const maxRedirects = 3;
+
 /** What a request gives back: the status, the headers and the body as read. */
 export interface MetResponse {
 	statusCode: number;
 	headers: Record<string, unknown>;
 	body: unknown;
+	/** The time, in milliseconds since 1970, at which the answer was received (R-OUT-04). */
+	receivedAt: number;
+	/** True when MET redirected and the node does not follow the redirect (R-REQ-06, R-ER-08). */
+	redirectRefused?: boolean;
+	/** True when the answer is an HTML page (R-ER-08). */
+	html?: boolean;
+	/** True when the body is non-empty JSON that does not parse (R-ER-09). */
+	unreadable?: boolean;
 }
 
 type Send = (options: IHttpRequestOptions) => Promise<IN8nHttpFullResponse>;
 
 /**
  * Returns a function that sends one request for `path` (the part of the URL after
- * `https://api.met.no/weatherapi`, starting with `/`, with its query already encoded). The
- * function is made for one execution: its requests run one at a time and start at least 200 ms
- * apart. The returned promise rejects only when the request fails on the network; a failing
- * status is returned in `statusCode` for the caller to report.
+ * `https://api.met.no/weatherapi`, starting with `/`, with its query already encoded) with the
+ * User-Agent built from `contact`. The function is made for one execution: its requests run one
+ * at a time and start at least 200 ms apart. The returned promise rejects only when the request
+ * fails on the network; a failing status is returned in `statusCode` for the caller to report.
  */
 export function createMetRequester(
 	send: Send,
 	contact: string,
 ): (path: string) => Promise<MetResponse> {
+	const request = createSpacedRequest(send);
+	return (path: string) => request(path, contact);
+}
+
+/**
+ * Returns a function that sends one request for `path` with the User-Agent built from the
+ * `contact` given with that call. Every call made on the same returned function shares one queue
+ * and one spacing, so the requests of all input items of one execution run one at a time and
+ * start at least 200 ms apart (R-REQ-04). The returned promise rejects only when the request
+ * fails on the network; a failing status is returned in `statusCode` for the caller to report.
+ */
+export function createSpacedRequest(
+	send: Send,
+): (path: string, contact: string) => Promise<MetResponse> {
 	let queue: Promise<unknown> = Promise.resolve();
 	let lastStart: number | undefined;
 
-	return (path: string) => {
+	// Sends one GET to `url`, once the sends before it have finished and the spacing has passed.
+	const sendSpaced = (url: string, contact: string): Promise<MetResponse> => {
 		const result = queue.then(async () => {
 			if (lastStart !== undefined) {
 				const wait = lastStart + minimumStartGapMs - Date.now();
@@ -45,20 +74,79 @@ export function createMetRequester(
 				}
 			}
 			lastStart = Date.now();
-			return sendOnce(send, path, contact);
+			return sendOnce(send, url, contact);
 		});
-		// The next request waits for this one to finish, whether it succeeded or failed.
+		// The next send waits for this one to finish, whether it succeeded or failed.
 		queue = result.then(
 			() => undefined,
 			() => undefined,
 		);
 		return result;
 	};
+
+	return async (path: string, contact: string) => {
+		let url = metBase + path;
+		let redirects = 0;
+		for (;;) {
+			const response = await sendSpaced(url, contact);
+			const location = redirectLocation(response.statusCode, response.headers);
+			if (location === undefined) {
+				return response;
+			}
+			const target = followableLocation(location, url);
+			if (target === undefined || redirects >= maxRedirects) {
+				return { ...response, redirectRefused: true };
+			}
+			redirects += 1;
+			url = target;
+		}
+	};
 }
 
-async function sendOnce(send: Send, path: string, contact: string): Promise<MetResponse> {
+/**
+ * The address a redirect points to, if the node may follow it (R-REQ-06): it must be https, on
+ * api.met.no with no port or credentials, under `/weatherapi/`, and its path must not end in
+ * `/documentation`. `location` is resolved against `from`, the address that was requested.
+ * Gives undefined when the redirect must not be followed.
+ */
+export function followableLocation(location: string, from: string): string | undefined {
+	let target: URL;
+	try {
+		target = new URL(location, from);
+	} catch {
+		return undefined;
+	}
+	if (
+		target.protocol !== 'https:' ||
+		target.hostname !== 'api.met.no' ||
+		target.port !== '' ||
+		target.username !== '' ||
+		target.password !== ''
+	) {
+		return undefined;
+	}
+	if (!target.pathname.startsWith('/weatherapi/')) {
+		return undefined;
+	}
+	if (target.pathname.replace(/\/+$/, '').endsWith('/documentation')) {
+		return undefined;
+	}
+	return target.href;
+}
+
+// The Location of a response that redirects, as sent. Gives undefined for any other response.
+function redirectLocation(statusCode: number, headers: Record<string, unknown>): string | undefined {
+	if (!redirectStatuses.includes(statusCode)) {
+		return undefined;
+	}
+	const key = Object.keys(headers).find((candidate) => candidate.toLowerCase() === 'location');
+	const value = key === undefined ? undefined : headers[key];
+	return typeof value === 'string' && value.trim() !== '' ? value.trim() : undefined;
+}
+
+async function sendOnce(send: Send, url: string, contact: string): Promise<MetResponse> {
 	const response = await send({
-		url: metBase + path,
+		url,
 		method: 'GET',
 		headers: {
 			'Accept-Encoding': 'gzip, deflate',
@@ -68,13 +156,33 @@ async function sendOnce(send: Send, path: string, contact: string): Promise<MetR
 		returnFullResponse: true,
 		ignoreHttpStatusErrors: true,
 	});
+	// Taken as soon as the answer has arrived, before its body is read (R-OUT-04).
+	const receivedAt = Date.now();
 
 	const headers = response.headers as Record<string, unknown>;
 	const bytes = await decode(toBuffer(response.body), headerValue(headers, 'content-encoding'));
 	const text = bytes.toString('utf8');
-	const body = isJson(headerValue(headers, 'content-type')) ? (JSON.parse(text) as unknown) : text;
+	const contentType = headerValue(headers, 'content-type');
+	let body: unknown = text;
+	let unreadable = false;
+	// A body that is not JSON, although its content type says so, is kept as text and flagged, so
+	// that the node reports it as unreadable instead of a parser message (R-ER-09).
+	if (isJson(contentType) && text.trim() !== '') {
+		try {
+			body = JSON.parse(text) as unknown;
+		} catch {
+			unreadable = true;
+		}
+	}
 
-	return { statusCode: response.statusCode, headers, body };
+	return {
+		statusCode: response.statusCode,
+		headers,
+		body,
+		receivedAt,
+		html: isHtml(contentType),
+		unreadable,
+	};
 }
 
 // The body may arrive as a Buffer, an ArrayBuffer or a string, depending on the helper.
@@ -127,4 +235,10 @@ async function inflate(bytes: Buffer, format: 'gzip' | 'deflate' | 'deflate-raw'
 
 function isJson(contentType: string): boolean {
 	return contentType.split(';')[0]?.trim() === 'application/json';
+}
+
+// Whether a Content-Type names an HTML page, with or without parameters.
+function isHtml(contentType: string): boolean {
+	const type = contentType.split(';')[0]?.trim() ?? '';
+	return type === 'text/html' || type === 'application/xhtml+xml';
 }
