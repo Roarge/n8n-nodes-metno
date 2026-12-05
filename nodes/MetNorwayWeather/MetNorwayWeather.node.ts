@@ -4,7 +4,7 @@
 // ask Sunrise for a point, an optional Date and an optional Offset (R-SM-01, R-SM-02). The request
 // is sent through createMetRequester, after the Contact and the inputs have been checked.
 
-import { NodeConnectionTypes, NodeOperationError } from 'n8n-workflow';
+import { NodeApiError, NodeConnectionTypes } from 'n8n-workflow';
 import type {
 	IDataObject,
 	IExecuteFunctions,
@@ -15,6 +15,7 @@ import type {
 	INodeTypeDescription,
 } from 'n8n-workflow';
 import { prepareAltitude } from './altitude';
+import { statusError, stopsRequests } from './errors';
 import { prepareCoordinates } from './coordinates';
 import { prepareDate } from './date';
 import { credentialType, getContact } from './credential';
@@ -25,6 +26,11 @@ import { createMetRequester } from './transport';
 
 // Statuses that give a body with data (R-OUT-02). Other statuses are reported by ROA-21.
 const bodyStatuses = [200, 203];
+
+// The item that Continue On Fail gives for an error, paired with its input item (R-ER-11).
+function errorItem(error: NodeApiError, itemIndex: number): INodeExecutionData {
+	return { json: { error: error.message }, pairedItem: { item: itemIndex } };
+}
 
 // The credit and licence that go with the data (R-OUT-05). Other fields of source are ROA-13.
 const source = {
@@ -244,8 +250,15 @@ export class MetNorwayWeather implements INodeType {
 		const node = this.getNode();
 		const items = this.getInputData();
 		const returnData: INodeExecutionData[] = [];
+		// Set by a 403 or 429: no further request is sent in this execution (R-ER-12).
+		let stopped: NodeApiError | undefined;
 
 		for (let itemIndex = 0; itemIndex < items.length; itemIndex++) {
+			if (stopped !== undefined) {
+				returnData.push(errorItem(stopped, itemIndex));
+				continue;
+			}
+
 			// The Contact is checked before every request (R-ID-07).
 			const contact = await getContact(this);
 			const resource = String(this.getNodeParameter('resource', itemIndex, 'forecast'));
@@ -292,11 +305,18 @@ export class MetNorwayWeather implements INodeType {
 			const response = await createMetRequester(send, contact)(path);
 
 			if (!bodyStatuses.includes(response.statusCode)) {
-				throw new NodeOperationError(
-					node,
-					`MET Norway answered with status ${response.statusCode}`,
-					{ itemIndex },
-				);
+				const error = statusError(node, response, {
+					resource: resource === 'sunAndMoon' ? 'Sun and Moon' : 'Forecast',
+					itemIndex,
+				});
+				if (stopsRequests(response.statusCode)) {
+					stopped = error;
+				}
+				if (!this.continueOnFail()) {
+					throw error;
+				}
+				returnData.push(errorItem(error, itemIndex));
+				continue;
 			}
 
 			if (output === 'simplified') {
