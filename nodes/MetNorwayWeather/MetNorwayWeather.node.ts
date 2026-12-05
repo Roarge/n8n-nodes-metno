@@ -25,6 +25,7 @@ import { isInlandAnswer, oceanCoverage, oceanInlandError, oceanProduct, simplify
 import { prepareOffset } from './offset';
 import { simplifyForecast } from './simplify';
 import { simplifySunMoon, type SunMoonOperation } from './sunMoon';
+import { simplifySubseasonal, subseasonalCoverage, subseasonalProduct } from './subseasonal';
 import { prepareHarbour, readTideTable, tidePath, tideProduct, unreadableError } from './tide';
 import { buildSource, creditSource, oceanItemSource, sunMoonSource } from './source';
 import { createMetRequester } from './transport';
@@ -81,6 +82,10 @@ export class MetNorwayWeather implements INodeType {
 						value: 'oceanForecast',
 					},
 					{
+						name: 'Subseasonal Forecast',
+						value: 'subseasonalForecast',
+					},
+					{
 						name: 'Sun and Moon',
 						value: 'sunAndMoon',
 					},
@@ -90,6 +95,26 @@ export class MetNorwayWeather implements INodeType {
 					},
 				],
 				default: 'forecast',
+			},
+			{
+				displayName: 'Operation',
+				name: 'operation',
+				type: 'options',
+				noDataExpression: true,
+				displayOptions: {
+					show: {
+						resource: ['subseasonalForecast'],
+					},
+				},
+				options: [
+					{
+						name: 'Get',
+						value: 'get',
+						action: 'Get a subseasonal forecast for a location',
+						description: 'Get the daily outlook for the coming weeks, with 24-hour and 7-day values',
+					},
+				],
+				default: 'get',
 			},
 			{
 				displayName: 'Operation',
@@ -228,7 +253,7 @@ export class MetNorwayWeather implements INodeType {
 				type: 'options',
 				displayOptions: {
 					show: {
-						resource: ['forecast', 'nowcast', 'oceanForecast', 'sunAndMoon', 'tide'],
+						resource: ['forecast', 'nowcast', 'oceanForecast', 'subseasonalForecast', 'sunAndMoon', 'tide'],
 						operation: ['get', 'sun', 'moon'],
 					},
 				},
@@ -237,7 +262,7 @@ export class MetNorwayWeather implements INodeType {
 						name: 'Simplified',
 						value: 'simplified',
 						description:
-							'Forecast, Nowcast and Ocean Forecast: one item per time step, with each value named by its path and its unit in units. Sun and Moon: four items, one per event. Tide: one item per row of the table.',
+							'Forecast, Nowcast, Ocean Forecast and Subseasonal Forecast: one item per time step, with each value named by its path and its unit in units. Sun and Moon: four items, one per event. Tide: one item per row of the table.',
 					},
 					{
 						name: 'Raw',
@@ -268,7 +293,7 @@ export class MetNorwayWeather implements INodeType {
 				required: true,
 				displayOptions: {
 					show: {
-						resource: ['forecast', 'nowcast', 'oceanForecast', 'sunAndMoon'],
+						resource: ['forecast', 'nowcast', 'oceanForecast', 'subseasonalForecast', 'sunAndMoon'],
 						operation: ['get', 'sun', 'moon'],
 					},
 				},
@@ -283,7 +308,7 @@ export class MetNorwayWeather implements INodeType {
 				required: true,
 				displayOptions: {
 					show: {
-						resource: ['forecast', 'nowcast', 'oceanForecast', 'sunAndMoon'],
+						resource: ['forecast', 'nowcast', 'oceanForecast', 'subseasonalForecast', 'sunAndMoon'],
 						operation: ['get', 'sun', 'moon'],
 					},
 				},
@@ -297,7 +322,7 @@ export class MetNorwayWeather implements INodeType {
 				type: 'string',
 				displayOptions: {
 					show: {
-						resource: ['forecast', 'nowcast'],
+						resource: ['forecast', 'nowcast', 'subseasonalForecast'],
 						operation: ['get'],
 					},
 				},
@@ -400,6 +425,16 @@ export class MetNorwayWeather implements INodeType {
 				}
 				path = `/nowcast/2.0/complete?${query}`;
 				simplify = (body) => simplifyNowcast(body);
+			} else if (resource === 'subseasonalForecast') {
+				// Subseasonal Forecast takes the same optional altitude as Nowcast (R-SS-01).
+				const coordinates = coordinatesOf();
+				const altitude = prepareAltitude(node, this.getNodeParameter('altitude', itemIndex, '') as string);
+				let query = `lat=${coordinates.latitude}&lon=${coordinates.longitude}`;
+				if (altitude !== undefined) {
+					query += `&altitude=${altitude}`;
+				}
+				path = `/subseasonal/1.0/complete?${query}`;
+				simplify = (body) => simplifySubseasonal(body);
 			} else {
 				const coordinates = coordinatesOf();
 				const detail = String(this.getNodeParameter('detail', itemIndex, 'compact'));
@@ -426,7 +461,9 @@ export class MetNorwayWeather implements INodeType {
 						? { resource: 'Sun and Moon' }
 						: resource === 'nowcast'
 							? { resource: 'Nowcast', coverage: nowcastCoverage }
-							: resource === 'oceanForecast'
+							: resource === 'subseasonalForecast'
+								? { resource: 'Subseasonal Forecast', coverage: subseasonalCoverage }
+								: resource === 'oceanForecast'
 								? { resource: 'Ocean Forecast', coverage: oceanCoverage }
 								: resource === 'tide'
 									? { resource: 'Tide' }
@@ -464,7 +501,9 @@ export class MetNorwayWeather implements INodeType {
 						? oceanProduct
 						: resource === 'tide'
 							? tideProduct
-							: undefined;
+							: resource === 'subseasonalForecast'
+								? subseasonalProduct
+								: undefined;
 			const source =
 				product === undefined
 					? creditSource
