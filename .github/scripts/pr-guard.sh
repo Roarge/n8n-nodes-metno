@@ -39,10 +39,10 @@
 #   - changes an acceptance directory for which no tests/<issue-key>/v<n> tag exists
 #   - deletes or renames a test file
 #   - marks a test as skipped, focused, pending or expected to fail
-#   - adds or changes a .ts file under nodes/ or credentials/ that holds a dynamic import(, a
-#     call of require, or an import or export statement naming a file outside nodes/ and
-#     credentials/ (package.json at the top excepted) or a name with a backslash, a quote of the
-#     other kind, a backtick or a line break. test-markers.sh in this folder holds the text checks.
+#   - adds or changes a .ts file under nodes/ or credentials/ that holds a dynamic import(, the
+#     name require, a \u escape, or an import or export statement whose module name is not made
+#     of letters, digits and @ . _ / - or names a file outside nodes/ and credentials/
+#     (package.json at the top excepted). test-markers.sh in this folder holds the text checks.
 #   - adds, changes or deletes anything under features/, a feature or step file (*.feature,
 #     *.feature.md, *.steps.*) outside test/acceptance/<issue-key>/ for the issue key in the
 #     branch name, a path through a folder named node_modules, an npm-shrinkwrap.json, a .tgz or
@@ -213,11 +213,14 @@ while IFS= read -r -d '' entry && IFS= read -r -d '' path; do
 				if code_has_dynamic_import "$content"; then
 					fail "$path: a dynamic import( is not accepted in the code under nodes/ and credentials/. Import the module with a static import statement at the top of the file."
 				fi
-				if code_has_require_call "$content"; then
-					fail "$path: a call of require is not accepted in the code under nodes/ and credentials/. Use an import statement at the top of the file."
+				if code_has_require "$content"; then
+					fail "$path: the name require is not accepted in the code under nodes/ and credentials/, in code, comments or strings. Use an import statement at the top of the file."
+				fi
+				if code_has_unicode_escape "$content"; then
+					fail "$path: a \\u escape is not accepted in the code under nodes/ and credentials/. Write the character itself."
 				fi
 				while IFS= read -r name; do
-					fail "$path: imports '$name', which is not a package and not a file under nodes/ or credentials/. Code that the node or the credentials use belongs under nodes/ or credentials/."
+					fail "$path: the module name '$name' after import or from is not accepted. In the code under nodes/ and credentials/ a module name is a package name or a path to a file under nodes/ or credentials/, written with letters, digits and @ . _ / -, and a quoted phrase after the word from in a message is read the same way. Code that the node and the credentials share belongs under nodes/ or credentials/."
 				done < <(code_outside_imports "$path" "$content")
 				;;
 		esac

@@ -48,10 +48,11 @@ expect_node_code() {
 	fi
 }
 
-# expect_require_call <refused|accepted> <description> <text>
-expect_require_call() {
-	local expected=$1 description=$2 text=$3 actual=accepted
-	if code_has_require_call "$text"; then
+# expect_text <refused|accepted> <check> <description> <text>: <check> is a function of
+# test-markers.sh that returns 0 when it refuses the text.
+expect_text() {
+	local expected=$1 check=$2 description=$3 text=$4 actual=accepted
+	if "$check" "$text"; then
 		actual=refused
 	fi
 	total=$((total + 1))
@@ -284,17 +285,33 @@ expect_node_imports accepted 'package.json from credentials/, as on main' creden
 expect_node_imports accepted 'a re-export inside nodes/' "$node" "export * from './transport';"
 expect_node_imports accepted 'a path that leaves and comes back' "$credentials" "import { x } from '../lib/../credentials/x';"
 expect_node_imports accepted 'a JSON file of the node' "$node" "import codex from './MetNorwayWeather.node.json';"
-expect_node_imports accepted 'the word from in a message' "$node" "throw new Error('Data from \"MET Norway\" could not be read');"
-expect_node_imports accepted 'a built-in module, which lint checks' "$credentials" "import https from 'node:https';"
+expect_node_imports accepted 'the word from before an unquoted phrase' "$node" "throw new Error('Data from MET Norway could not be read');"
+expect_node_imports refused 'the word from before a quoted phrase, read as a module name' "$node" "throw new Error('Data from \"MET Norway\" could not be read');"
+expect_node_imports refused 'a built-in module (node:)' "$credentials" "import https from 'node:https';"
+expect_node_imports refused 'a space in a name' "$credentials" "import './a b';"
+expect_node_imports refused 'a percent sign in a name' "$credentials" "import './a%2e';"
+expect_node_imports refused 'a non-ASCII letter in a name' "$credentials" $'import \'./\xc3\xa9\';'
+expect_node_imports refused 'a carriage return ending a line comment before the name' "$credentials" $'export * from // load\r\'../lib/lift\';'
+expect_node_imports refused 'a line separator ending a line comment before the name' "$credentials" $'export * from // load\xe2\x80\xa8\'../lib/lift\';'
+expect_node_imports refused 'a paragraph separator ending a line comment before the name' "$credentials" $'export * from // load\xe2\x80\xa9\'../lib/lift\';'
 
-# require called in the code under nodes/ and credentials/.
-expect_require_call refused 'require()' "const lift = require('../lib/lift');"
-expect_require_call refused 'module.require()' "module.require('../lib/lift');"
-expect_require_call refused 'import = require()' "import lift = require('../lib/lift');"
-expect_require_call refused 'a comment before the parenthesis' "require /* load */ ('../lib/lift');"
-expect_require_call refused 'a line break before the parenthesis' $'require\n(\'../lib/lift\');'
-expect_require_call accepted 'longer names holding require' 'const required = requireContact(input);'
-expect_require_call accepted 'the word require in a comment' "// MET Norway's terms require a User-Agent."
+# The name require in the code under nodes/ and credentials/, called or not.
+expect_text refused code_has_require 'require()' "const lift = require('../lib/lift');"
+expect_text refused code_has_require 'module.require()' "module.require('../lib/lift');"
+expect_text refused code_has_require 'import = require()' "import lift = require('../lib/lift');"
+expect_text refused code_has_require 'a comment before the parenthesis' "require /* load */ ('../lib/lift');"
+expect_text refused code_has_require 'a line break before the parenthesis' $'require\n(\'../lib/lift\');'
+expect_text refused code_has_require 'require kept under another name' $'const load = require;\nload(\'../lib/lift.cjs\');'
+expect_text refused code_has_require 'require after a comma operator' "(0, require)('../lib/lift.cjs');"
+expect_text refused code_has_require 'require as a property name' 'const loader = { require: true };'
+expect_text refused code_has_require 'the word require in a comment' "// MET Norway's terms require a User-Agent."
+expect_text accepted code_has_require 'longer names holding require' 'const required = requireContact(input) && isRequired;'
+
+# \u escapes in the code under nodes/ and credentials/, which could spell a name such as require.
+expect_text refused code_has_unicode_escape 'an escape in a name' $'const load = requ\\u0069re;'
+expect_text refused code_has_unicode_escape 'an escape with braces' $'const load = requ\\u{69}re;'
+expect_text refused code_has_unicode_escape 'an escape in a string' $'const degrees = \'\\u00b0\';'
+expect_text accepted code_has_unicode_escape 'other escapes in strings' $'const lines = \'a\\nb\\t\\x41\';'
 
 # End to end: pr-guard.sh on commits of a temporary repository, with the tag tests/ZZ-1/v1 on the
 # base. No network is needed, and the repository is removed when the script ends. Settings of the
