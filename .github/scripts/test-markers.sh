@@ -6,10 +6,11 @@
 #   feature_has_marker <text>        for the text of a .feature file
 #   code_has_marker <text>           for the text of a .ts, .mts, .js, .mjs, .cts or .cjs test file
 #   code_has_dynamic_import <text>   for the text of a .ts file under nodes/ or credentials/
+#   code_has_require_call <text>     for the text of a .ts file under nodes/ or credentials/
 #   code_outside_imports <path> <text>   for the text of the .ts file <path> under nodes/ or
 #                                        credentials/
 #
-# The first three return 0 when the text holds what they look for and 1 when it does not. The
+# The first four return 0 when the text holds what they look for and 1 when it does not. The
 # last prints what it finds.
 
 # A scenario tag that skips, focuses or postpones a scenario, expects it to fail, or lets it carry
@@ -121,14 +122,21 @@ _normal_path() {
 }
 
 # The module names in the import and export statements of <text>, the text of the file <path>
-# under nodes/ or credentials/, that lead outside those two folders. Prints one a line. A relative
-# name must lead, once ./ and ../ are worked out, to a file under nodes/ or credentials/ or to
-# package.json at the top. An absolute path, a name starting with #, and an address such as file:
-# or data: are refused. Built-in modules (node:) and package names are left to the lint rule
-# @n8n/community-nodes/no-restricted-imports.
+# under nodes/ or credentials/, that this check refuses. Prints one a line, with line breaks shown
+# as spaces. A name in single quotes ends at the next single quote, and a name in double quotes
+# at the next double quote. A name holding a backslash, a quote of either kind, a backtick or a
+# line break is refused. A relative name must lead, once ./ and ../ are worked out over the whole
+# name, to a file under nodes/ or credentials/ or to package.json at the top. An absolute path, a
+# name starting with #, and an address such as file: or data: are refused. Built-in modules
+# (node:) and package names are left to the lint rule @n8n/community-nodes/no-restricted-imports.
 code_outside_imports() {
-	local path=$1 name target
+	local path=$1 text name target
+	text=$(tr '\n' '\001' <<<"$2")
 	while IFS= read -r name; do
+		if [[ "$name" == *\\* || "$name" == *\'* || "$name" == *\"* || "$name" == *\`* || "$name" == *"${_eol}"* ]]; then
+			echo "${name//${_eol}/ }"
+			continue
+		fi
 		case "$name" in
 			./* | ../* | . | ..)
 				target=$(_normal_path "${path%/*}/$name")
@@ -145,6 +153,17 @@ code_outside_imports() {
 				fi
 				;;
 		esac
-	done < <(LC_ALL=C grep -oE "(^|[^A-Za-z0-9_\$.])(from|import)${_gap}['\"][^'\"]*['\"]" <<<"$(tr '\n' '\001' <<<"$2")" |
-		sed -E "s/.*['\"]([^'\"]*)['\"]\$/\\1/")
+	done < <(
+		LC_ALL=C grep -oE "(^|[^A-Za-z0-9_\$.])(from|import)${_gap}'[^']*'" <<<"$text" |
+			sed -E "s/^.*'([^']*)'\$/\\1/"
+		LC_ALL=C grep -oE "(^|[^A-Za-z0-9_\$.])(from|import)${_gap}\"[^\"]*\"" <<<"$text" |
+			sed -E 's/^.*"([^"]*)"$/\1/'
+	)
+}
+
+# A call of require, as in require('x') or module.require('x'), with any spaces, line breaks and
+# comments before the parenthesis. The code under nodes/ and credentials/ imports with import
+# statements only. Lint refuses require(...) and import x = require(...) as well.
+code_has_require_call() {
+	LC_ALL=C grep -qE "(^|[^A-Za-z0-9_\$])require${_gap}\\(" <<<"$(tr '\n' '\001' <<<"$1")"
 }

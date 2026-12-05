@@ -48,6 +48,21 @@ expect_node_code() {
 	fi
 }
 
+# expect_require_call <refused|accepted> <description> <text>
+expect_require_call() {
+	local expected=$1 description=$2 text=$3 actual=accepted
+	if code_has_require_call "$text"; then
+		actual=refused
+	fi
+	total=$((total + 1))
+	if [ "$actual" = "$expected" ]; then
+		echo "ok     $expected: $description"
+	else
+		echo "WRONG  $actual, should be $expected: $description"
+		wrong=$((wrong + 1))
+	fi
+}
+
 # expect_node_imports <refused|accepted> <description> <path> <text>
 expect_node_imports() {
 	local expected=$1 description=$2 path=$3 text=$4 actual=accepted
@@ -256,6 +271,14 @@ expect_node_imports refused 'an absolute path' "$credentials" "import '/w/lib/li
 expect_node_imports refused 'a file: address' "$credentials" "import 'file:///w/lib/lift.ts';"
 expect_node_imports refused 'a data: address' "$credentials" "import 'data:text/javascript,export default 1';"
 expect_node_imports refused 'a subpath import' "$credentials" "import '#lift';"
+expect_node_imports refused 'a name written with \x escapes' "$credentials" "import '\\x2e\\x2e/lib/lift';"
+expect_node_imports refused 'a name written with a \u escape' "$credentials" "import { liftValue } from '..\\u002flib/value';"
+expect_node_imports refused 'any backslash in a name, even inside the folders' "$credentials" "import './\\x61';"
+expect_node_imports refused 'a single quote inside a double-quoted name' "$credentials" "import \"./a'/../../lib/lift\";"
+expect_node_imports refused 'a double quote inside a single-quoted name' "$credentials" "import './a\"/../../lib/lift';"
+expect_node_imports refused 'a quote of the other kind inside a name, even inside the folders' "$credentials" "import \"./a'b\";"
+expect_node_imports refused 'a backtick inside a name, even inside the folders' "$credentials" "import './a\`b';"
+expect_node_imports refused 'a line break inside a name, even inside the folders' "$credentials" $'import \'./a\nb\';'
 expect_node_imports accepted 'the imports of the node on main' nodes/MetNorwayWeather/MetNorwayWeather.node.ts $'import type { INodeType } from \'n8n-workflow\';\nimport { NodeOperationError } from \'n8n-workflow\';\nimport { roundAltitude } from \'./altitude\';\nimport { checkContact } from \'../../credentials/contact\';'
 expect_node_imports accepted 'package.json from credentials/, as on main' credentials/userAgent.ts "import packageJson from '../package.json';"
 expect_node_imports accepted 'a re-export inside nodes/' "$node" "export * from './transport';"
@@ -263,6 +286,15 @@ expect_node_imports accepted 'a path that leaves and comes back' "$credentials" 
 expect_node_imports accepted 'a JSON file of the node' "$node" "import codex from './MetNorwayWeather.node.json';"
 expect_node_imports accepted 'the word from in a message' "$node" "throw new Error('Data from \"MET Norway\" could not be read');"
 expect_node_imports accepted 'a built-in module, which lint checks' "$credentials" "import https from 'node:https';"
+
+# require called in the code under nodes/ and credentials/.
+expect_require_call refused 'require()' "const lift = require('../lib/lift');"
+expect_require_call refused 'module.require()' "module.require('../lib/lift');"
+expect_require_call refused 'import = require()' "import lift = require('../lib/lift');"
+expect_require_call refused 'a comment before the parenthesis' "require /* load */ ('../lib/lift');"
+expect_require_call refused 'a line break before the parenthesis' $'require\n(\'../lib/lift\');'
+expect_require_call accepted 'longer names holding require' 'const required = requireContact(input);'
+expect_require_call accepted 'the word require in a comment' "// MET Norway's terms require a User-Agent."
 
 # End to end: pr-guard.sh on commits of a temporary repository, with the tag tests/ZZ-1/v1 on the
 # base. No network is needed, and the repository is removed when the script ends. Settings of the

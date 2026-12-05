@@ -65,7 +65,7 @@ An automatic check rejects a pull request that changes any of these protected pa
 - `package-lock.json`, and the `scripts`, `dependencies`, `devDependencies`, `peerDependencies`, `optionalDependencies`, `overrides`, `bundledDependencies`, `bundleDependencies` and `workspaces` sections of `package.json` (other fields, such as `n8n`, may change)
 - a symbolic link or a gitlink (submodule entry), in any folder
 
-The check compares these names in any letter case. It also rejects a pull request that edits acceptance tests, deletes or renames a test file, marks a test as skipped, focused, todo or expected to fail, or makes it conditional with `.skipIf` or `.runIf`, adds to a `.ts` file under `nodes/` or `credentials/` a dynamic `import(` or an import of a file outside those two folders other than `package.json`, or comes from a branch under `issue/` without an issue key. If you need a protected file changed, say so in your hand-over summary.
+The check compares these names in any letter case. It also rejects a pull request that edits acceptance tests, deletes or renames a test file, marks a test as skipped, focused, todo or expected to fail, or makes it conditional with `.skipIf` or `.runIf`, adds to a `.ts` file under `nodes/` or `credentials/` a dynamic `import(`, a call of `require`, or an import of a file outside those two folders other than `package.json`, or comes from a branch under `issue/` without an issue key. If you need a protected file changed, say so in your hand-over summary.
 
 ## Where tests go
 
@@ -75,7 +75,7 @@ The check compares these names in any letter case. It also rejects a pull reques
 
 The run fails when a test ends as skipped or todo, when a test is marked as expected to fail, or when a test file collects no tests. A focused test fails the run as well. The pull request check refuses `.skip`, `.todo`, `.fails`, `.skipIf` and `.runIf`, `.only` on a test function, and scenario tags that skip, focus or postpone a scenario or expect it to fail.
 
-Test files use the `.mts` extension because the n8n linter checks every `.ts` file as shipped node code and rejects import statements of test packages such as `vitest` there. In the code under `nodes/` and `credentials/`, the pull request check also refuses a dynamic `import(` and an import of a file outside those two folders other than `package.json`. Code that the node and the credentials share belongs under `nodes/` or `credentials/`. In tests, import TypeScript files with their extension, for example `'../nodes/<Name>/<Name>.node.ts'`.
+Test files use the `.mts` extension because the n8n linter checks every `.ts` file as shipped node code and rejects import statements of test packages such as `vitest` there. In the code under `nodes/` and `credentials/`, the pull request check also refuses a dynamic `import(`, a call of `require`, and an import of a file outside those two folders other than `package.json`. Code that the node and the credentials share belongs under `nodes/` or `credentials/`. In tests, import TypeScript files with their extension, for example `'../nodes/<Name>/<Name>.node.ts'`.
 
 ## What done means
 
