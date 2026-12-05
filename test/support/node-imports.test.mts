@@ -286,7 +286,9 @@ describe('the command-line entry', () => {
 	const run = (folder: string) =>
 		spawnSync(process.execPath, ['--disable-warning=ExperimentalWarning', entry, folder], { encoding: 'utf8' });
 
-	it('prints one line for each problem and exits with 0, 1 or 2', () => {
+	// Node is started four times, with TypeScript loaded each time, which takes several seconds on
+	// a slow machine. The time limit is set well above that.
+	it('prints one line for each problem and exits with 0, 1 or 2', { timeout: 30_000 }, () => {
 		const root = mkdtempSync(join(tmpdir(), 'node-imports-cli-'));
 		try {
 			writeFileSync(join(root, 'package.json'), JSON.stringify({ peerDependencies: { 'n8n-workflow': '*' } }));

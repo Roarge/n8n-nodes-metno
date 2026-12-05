@@ -27,6 +27,15 @@ const stepFiles = globSync([
 // test/support/step-scope.mts.
 const stepScope = './test/support/step-scope.mts';
 
+// Feature files are written as *.feature. A file named *.feature.md, or *.feature in another letter
+// case, would match none of the patterns below and never run, so the run stops when one exists.
+const unrunFeatureFiles = globSync(['features/**/*', 'test/acceptance/**/*']).filter(
+	(file) => /\.feature(\.md)?$/i.test(file) && !file.endsWith('.feature'),
+);
+if (unrunFeatureFiles.length > 0) {
+	throw new Error(`Feature files are written as *.feature, and these would not run: ${unrunFeatureFiles.join(', ')}`);
+}
+
 // The directories under test/acceptance/ that hold feature files. The feature files of each run
 // in a project of their own, where a step defined in that directory wins over the same text
 // defined anywhere else. See test/support/step-scope.mts.
@@ -74,6 +83,7 @@ export default defineConfig({
 					name: 'features',
 					include: ['features/**/*.feature', 'test/acceptance/*.feature'],
 					setupFiles: [networkGuard, stepScope, ...stepFiles],
+					provide: { stepFileCount: stepFiles.length },
 				},
 			},
 			...acceptanceDirectories.map((directory) => ({
@@ -81,7 +91,7 @@ export default defineConfig({
 					name: `features ${directory}`,
 					include: [`test/acceptance/${directory}/**/*.feature`],
 					setupFiles: [networkGuard, stepScope, ...stepFiles],
-					provide: { ownStepDirectory: `test/acceptance/${directory}/` },
+					provide: { ownStepDirectory: `test/acceptance/${directory}/`, stepFileCount: stepFiles.length },
 				},
 			})),
 		],

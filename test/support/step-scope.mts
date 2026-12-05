@@ -5,9 +5,11 @@
 // For the step files loaded after it, quickpickle is replaced by a copy whose Given, When and Then
 // are wrapped by test/support/step-wrapper.mts. The wrapper refuses a regular expression with a
 // capturing group inside another, fails a step whose function takes more parameters than the
-// step gives it, and lifts the priority of a definition written in the own directory. Before every
-// scenario, failWhenRefused fails it while a refused definition is kept, which also holds when the
-// step file caught the error.
+// step gives it, refuses a priority outside the range it allows, and lifts the priority of a
+// definition written in the own directory. Before every scenario, failWhenRefused fails it while a
+// refused definition is kept, which also holds when the step file caught the error, and
+// failWhenNotWrapped fails it when the project loads step files but none of their definitions came
+// through the wrapper.
 //
 // Every step file is loaded for every feature file. quickpickle runs the definition with the
 // highest priority among those whose pattern matches a step, and stops the scenario as ambiguous
@@ -15,7 +17,8 @@
 // text would stop each other's scenarios. The lift breaks that tie for the feature files of one
 // directory: a step defined in that directory wins over the same text defined anywhere else.
 //
-// The wrapper adds 1000000 to the priority of a definition written in the own directory. The file
+// The wrapper adds 1000000 to the priority of a definition written in the own directory, and a
+// priority given to a definition lies between -1000 and 1000, so the lift always wins. The file
 // a definition comes from is read from the call stack, and it counts as written in the own
 // directory when its path, relative to the top folder of the repository, begins with
 // test/acceptance/<issue-key>/. Other definitions keep their priority, so a feature file can use a
@@ -29,16 +32,19 @@
 
 import { beforeEach, inject, vi } from 'vitest';
 
-import { failWhenRefused, wrapStepDefinition } from './step-wrapper.mts';
+import { failWhenNotWrapped, failWhenRefused, wrapStepDefinition } from './step-wrapper.mts';
 
 declare module 'vitest' {
 	export interface ProvidedContext {
 		/** The directory test/acceptance/<issue-key>/ whose feature files the project runs. */
 		ownStepDirectory?: string;
+		/** The number of step files the project loads after this file. */
+		stepFileCount?: number;
 	}
 }
 
 const ownDirectory = inject('ownStepDirectory') ?? '';
+const stepFileCount = inject('stepFileCount') ?? 0;
 
 vi.doMock('quickpickle', async (importOriginal) => {
 	const quickpickle = await importOriginal<typeof import('quickpickle')>();
@@ -52,4 +58,5 @@ vi.doMock('quickpickle', async (importOriginal) => {
 
 beforeEach(() => {
 	failWhenRefused();
+	failWhenNotWrapped(stepFileCount);
 });

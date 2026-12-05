@@ -1,17 +1,19 @@
 // Self-test of the wrapper in test/support/step-wrapper.mts that test/support/step-scope.mts puts
-// around Given, When and Then for every step file.
+// around Given, When and Then for every step file. It sits in test/support/, which pull requests do
+// not change.
 import { readFileSync } from 'node:fs';
 import { DataTable, DocString, Given, gherkinStep } from 'quickpickle';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import {
 	failWhenRefused,
 	nestedCapturingGroup,
 	ownDirectoryLift,
+	priorityLimit,
 	wrapStepDefinition,
-} from './support/step-wrapper.mts';
+} from './step-wrapper.mts';
 
-const thisFile = 'test/step-wrapper.test.mts';
+const thisFile = 'test/support/step-wrapper.test.mts';
 const lines = readFileSync(new URL(import.meta.url), 'utf8').split('\n');
 
 // The file and line of the line in this file that ends with the comment // <marker>.
@@ -119,6 +121,31 @@ describe('the wrapper of Given, When and Then', () => {
 				'project fails:',
 		);
 		expect(() => failWhenRefused()).toThrow('in the step pattern /^caught (left|set to (fylke|kommune))$/');
+	});
+
+	it('refuses a priority that is not between -priorityLimit and priorityLimit, so that the lift always wins', () => {
+		expect(ownDirectoryLift).toBeGreaterThan(2 * priorityLimit);
+		const { define, definitions } = recorder();
+		for (const priority of [priorityLimit, -priorityLimit, Number.NaN, Number.POSITIVE_INFINITY]) {
+			expect(() => define(`priority ${priority}`, () => {}, priority), String(priority)).toThrow(
+				`the step priority ${priority} is not between -${priorityLimit} and ${priorityLimit}`,
+			);
+		}
+		define('priority 2', () => {}, 2);
+		define('priority -2', () => {}, -(priorityLimit - 1));
+		expect(definitions.map((definition) => definition.pattern)).toEqual(['priority 2', 'priority -2']);
+		expect(() => failWhenRefused()).toThrow(`the step priority ${priorityLimit} is not between`);
+	});
+
+	it('fails every scenario when step files were loaded but no definition came through the wrapper', async () => {
+		vi.resetModules();
+		const fresh = await import('./step-wrapper.mts');
+		expect(() => fresh.failWhenNotWrapped(0)).not.toThrow();
+		expect(() => fresh.failWhenNotWrapped(3)).toThrow(
+			'3 step files were loaded, but no step definition came through the wrapper',
+		);
+		fresh.wrapStepDefinition(() => {}, '')('a step', () => {});
+		expect(() => fresh.failWhenNotWrapped(3)).not.toThrow();
 	});
 
 	it('passes a string pattern on as it is', () => {

@@ -10,6 +10,8 @@ A directory can hold unit tests (`*.test.mts`), Gherkin feature files (`*.featur
 
 A step's function gets the state, then one value for each top-level group of its pattern, then the data table or doc string if the step has one. A group inside another gives no value of its own, and the test run refuses a regular expression with a capturing group inside another.
 
+Define every step your feature files use in your own directory. A definition there wins over every other definition of the same text, and without one a step text that the directories of two other issues both define can stop your scenarios as ambiguous.
+
 ## How they are agreed
 
 The test author opens a pull request with the tests. When the tests are agreed, the commit is tagged `tests/<issue-key>/v1`, for example `tests/ROA-12/v1`. A later agreed revision gets the next number: `v2`, `v3` and so on. The tag with the highest number is the version in force.

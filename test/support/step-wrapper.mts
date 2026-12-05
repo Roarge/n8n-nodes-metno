@@ -7,8 +7,15 @@
 //   project while one is kept, so a step file that catches the error does not hide it,
 // - fails the step, when it runs, if the step function takes more parameters than the step gives
 //   it, with an error that names the step file and line and both numbers,
+// - refuses a priority, the third argument, that is not between -priorityLimit and priorityLimit,
+//   in the same way as the pattern above,
 // - adds ownDirectoryLift to the priority of a definition written in the own directory of the
-//   test project (see step-scope.mts).
+//   test project (see step-scope.mts). As the lift is more than twice priorityLimit, a definition
+//   in the own directory wins over every definition of the same text elsewhere.
+//
+// It also counts the definitions it is given. failWhenNotWrapped, which step-scope.mts runs before
+// every scenario, fails it when step files were loaded and none of their definitions came through
+// the wrapper, as then the checks above do not run.
 //
 // QuickPickle 1.11.2 matches a step through @cucumber/cucumber-expressions and calls the step
 // function with the state, then one value for each top-level capturing group of a regular
@@ -28,6 +35,9 @@ type StepFunction = Parameters<Define>[1];
 
 /** Added to the priority of a definition written in the own directory. */
 export const ownDirectoryLift = 1_000_000;
+
+/** A priority given to a definition lies strictly between -priorityLimit and priorityLimit. */
+export const priorityLimit = 1000;
 
 const repositoryRoot = fileURLToPath(new URL('../../', import.meta.url));
 const wrapperFiles = new Set(['test/support/step-scope.mts', 'test/support/step-wrapper.mts']);
@@ -129,8 +139,23 @@ function checkedStepFunction(f: StepFunction, place: string): StepFunction {
 	};
 }
 
-// The refusals so far, kept for failWhenRefused.
+// The refusals so far, kept for failWhenRefused, and the number of definitions the wrapper was given.
 const refusals: string[] = [];
+let wrapped = 0;
+
+/**
+ * Throws when <stepFileCount> step files were loaded but no step definition came through the
+ * wrapper, for example because the mock of quickpickle in step-scope.mts no longer reaches them.
+ */
+export function failWhenNotWrapped(stepFileCount: number): void {
+	if (stepFileCount > 0 && wrapped === 0) {
+		throw new Error(
+			`${stepFileCount} step files were loaded, but no step definition came through the wrapper of ` +
+				'test/support/step-wrapper.mts, so its checks do not run. The mock of quickpickle in ' +
+				'test/support/step-scope.mts does not reach the step files.',
+		);
+	}
+}
 
 /** Throws when a step definition has been refused, even if the step file caught the error. */
 export function failWhenRefused(): void {
@@ -144,19 +169,26 @@ export function failWhenRefused(): void {
 
 /** Given, When or Then of quickpickle, with the checks above and the priority of the own directory. */
 export function wrapStepDefinition(define: Define, ownDirectory: string): Define {
+	const refuse = (refusal: string): never => {
+		refusals.push(refusal);
+		throw new Error(refusal);
+	};
 	return (pattern, f, priority = 0) => {
+		wrapped++;
 		const { file, line } = callingPlace();
 		const place = `${file}:${line}`;
 		if (typeof pattern !== 'string') {
 			const nested = nestedCapturingGroup(pattern);
 			if (nested !== undefined) {
-				const refusal =
+				refuse(
 					`${place}: in the step pattern ${String(pattern)}, the capturing group ${nested.inner} sits ` +
-					`inside the capturing group ${nested.outer}. A group inside another gives the step no value ` +
-					'of its own. Make the outer group non-capturing with (?:...).';
-				refusals.push(refusal);
-				throw new Error(refusal);
+						`inside the capturing group ${nested.outer}. A group inside another gives the step no value ` +
+						'of its own. Make the outer group non-capturing with (?:...).',
+				);
 			}
+		}
+		if (!(Math.abs(priority) < priorityLimit)) {
+			refuse(`${place}: the step priority ${priority} is not between -${priorityLimit} and ${priorityLimit}.`);
 		}
 		const own = ownDirectory !== '' && file.startsWith(ownDirectory);
 		define(pattern, checkedStepFunction(f, place), own ? priority + ownDirectoryLift : priority);

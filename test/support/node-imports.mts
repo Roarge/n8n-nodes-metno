@@ -28,8 +28,7 @@
 // destructured name, a function, a class or an import of that name in an enclosing scope), a
 // property named require read from an object (x.require, x['require'], const { require } = x), and
 // names starting with __vite or __vitest used as values, which the module runner of Vitest puts in
-// scope. Code that runs in the test process has other ways to reach the
-// module loader, and this part does not look for them.
+// scope. This part reads these forms and no others.
 
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, posix, relative } from 'node:path';
