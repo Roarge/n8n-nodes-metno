@@ -19,6 +19,7 @@ import { statusError, stopsRequests } from './errors';
 import { prepareCoordinates } from './coordinates';
 import { prepareDate } from './date';
 import { credentialType, getContact } from './credential';
+import { nowcastCoverage, simplifyNowcast } from './nowcast';
 import { prepareOffset } from './offset';
 import { simplifyForecast } from './simplify';
 import { simplifySunMoon, type SunMoonOperation } from './sunMoon';
@@ -69,6 +70,10 @@ export class MetNorwayWeather implements INodeType {
 						value: 'forecast',
 					},
 					{
+						name: 'Nowcast',
+						value: 'nowcast',
+					},
+					{
 						name: 'Sun and Moon',
 						value: 'sunAndMoon',
 					},
@@ -91,6 +96,26 @@ export class MetNorwayWeather implements INodeType {
 						value: 'get',
 						action: 'Get a forecast for a location',
 						description: 'Get the forecast for a latitude and longitude',
+					},
+				],
+				default: 'get',
+			},
+			{
+				displayName: 'Operation',
+				name: 'operation',
+				type: 'options',
+				noDataExpression: true,
+				displayOptions: {
+					show: {
+						resource: ['nowcast'],
+					},
+				},
+				options: [
+					{
+						name: 'Get',
+						value: 'get',
+						action: 'Get a nowcast for a location',
+						description: 'Get the nowcast for a latitude and longitude, in five-minute steps',
 					},
 				],
 				default: 'get',
@@ -152,7 +177,7 @@ export class MetNorwayWeather implements INodeType {
 				type: 'options',
 				displayOptions: {
 					show: {
-						resource: ['forecast', 'sunAndMoon'],
+						resource: ['forecast', 'nowcast', 'sunAndMoon'],
 						operation: ['get', 'sun', 'moon'],
 					},
 				},
@@ -161,7 +186,7 @@ export class MetNorwayWeather implements INodeType {
 						name: 'Simplified',
 						value: 'simplified',
 						description:
-							'Forecast: one item per time step, with each value named by its path and its unit in units. Sun and Moon: four items, one per event.',
+							'Forecast and Nowcast: one item per time step, with each value named by its path and its unit in units. Sun and Moon: four items, one per event.',
 					},
 					{
 						name: 'Raw',
@@ -179,7 +204,7 @@ export class MetNorwayWeather implements INodeType {
 				required: true,
 				displayOptions: {
 					show: {
-						resource: ['forecast', 'sunAndMoon'],
+						resource: ['forecast', 'nowcast', 'sunAndMoon'],
 						operation: ['get', 'sun', 'moon'],
 					},
 				},
@@ -194,7 +219,7 @@ export class MetNorwayWeather implements INodeType {
 				required: true,
 				displayOptions: {
 					show: {
-						resource: ['forecast', 'sunAndMoon'],
+						resource: ['forecast', 'nowcast', 'sunAndMoon'],
 						operation: ['get', 'sun', 'moon'],
 					},
 				},
@@ -208,7 +233,7 @@ export class MetNorwayWeather implements INodeType {
 				type: 'string',
 				displayOptions: {
 					show: {
-						resource: ['forecast'],
+						resource: ['forecast', 'nowcast'],
 						operation: ['get'],
 					},
 				},
@@ -283,6 +308,15 @@ export class MetNorwayWeather implements INodeType {
 				}
 				path = `/sunrise/3.0/${operation}?${query}`;
 				simplify = (body) => simplifySunMoon(body, operation);
+			} else if (resource === 'nowcast') {
+				// Nowcast has one product, complete, and takes the same optional altitude (R-NC-01).
+				const altitude = prepareAltitude(node, this.getNodeParameter('altitude', itemIndex, '') as string);
+				let query = `lat=${coordinates.latitude}&lon=${coordinates.longitude}`;
+				if (altitude !== undefined) {
+					query += `&altitude=${altitude}`;
+				}
+				path = `/nowcast/2.0/complete?${query}`;
+				simplify = (body) => simplifyNowcast(body);
 			} else {
 				const detail = String(this.getNodeParameter('detail', itemIndex, 'compact'));
 				const altitude = prepareAltitude(node, this.getNodeParameter('altitude', itemIndex, '') as string);
@@ -303,10 +337,13 @@ export class MetNorwayWeather implements INodeType {
 			const response = await createMetRequester(send, contact)(path);
 
 			if (!bodyStatuses.includes(response.statusCode)) {
-				const error = statusError(node, response, {
-					resource: resource === 'sunAndMoon' ? 'Sun and Moon' : 'Forecast',
-					itemIndex,
-				});
+				const area =
+					resource === 'sunAndMoon'
+						? { resource: 'Sun and Moon' }
+						: resource === 'nowcast'
+							? { resource: 'Nowcast', coverage: nowcastCoverage }
+							: { resource: 'Forecast' };
+				const error = statusError(node, response, { ...area, itemIndex });
 				if (stopsRequests(response.statusCode)) {
 					stopped = error;
 				}
@@ -318,15 +355,16 @@ export class MetNorwayWeather implements INodeType {
 			}
 
 			// The source of a Forecast item is built from the answer as it was received (R-OUT-04).
-			// Sun and Moon items keep the credit alone until their product is given (ROA-13 decision 3).
+			// Sun and Moon and Nowcast items keep the credit alone until their product is given
+			// (ROA-13 decision 3).
 			const source =
-				resource === 'sunAndMoon'
-					? creditSource
-					: buildSource({
+				resource === 'forecast'
+					? buildSource({
 							receivedAt: response.receivedAt,
 							headers: response.headers,
 							product: forecastProduct,
-						});
+						})
+					: creditSource;
 
 			if (output === 'simplified') {
 				// One item per time step or per event, each with the same source as the raw item
