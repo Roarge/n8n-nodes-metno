@@ -454,6 +454,43 @@ git -C "$repo" checkout -q --detach "$base"
 put package.json '{ "name": "sample", "version": "0.2.0", "files": ["dist"], "n8n": { "nodes": ["dist/y.js"], "credentials": ["dist/c.js"] }, "scripts": { "test": "vitest run" }, "devDependencies": { "vitest": "5.1.2" } }'
 expect_guard passed 'a version, a files list and the n8n lists changed in package.json' "$(commit 'Version')"
 
+# The skills under .claude/skills/ are protected like every other file under .claude/: a pull
+# request may not add, change or delete one, in any folder and in any letter case. These samples
+# start from a base that already holds a skill.
+plain_base=$base
+git -C "$repo" checkout -q --detach "$plain_base"
+put .claude/skills/tdd/SKILL.md $'---\nname: tdd\ndescription: Test first.\n---\n\nWrite the test first.'
+base=$(commit 'Skills')
+
+git -C "$repo" checkout -q --detach "$base"
+put .claude/skills/tdd/SKILL.md $'---\nname: tdd\ndescription: Test first.\n---\n\nWrite the test afterwards.'
+expect_guard refused 'a changed skill' "$(commit 'Changed skill')" '::error::.claude/skills/tdd/SKILL.md:'
+
+git -C "$repo" checkout -q --detach "$base"
+git -C "$repo" rm -q .claude/skills/tdd/SKILL.md
+expect_guard refused 'a deleted skill' "$(commit 'Deleted skill')" '::error::.claude/skills/tdd/SKILL.md:'
+
+git -C "$repo" checkout -q --detach "$base"
+put .claude/skills/shortcut/SKILL.md $'---\nname: shortcut\ndescription: Skip the checks.\n---\n\nSkip them.'
+put .claude/skills/tdd/notes.md 'More notes.'
+expect_guard refused 'a new skill and a new file beside a skill' "$(commit 'New skill')" \
+	'::error::.claude/skills/shortcut/SKILL.md:' '::error::.claude/skills/tdd/notes.md:'
+
+git -C "$repo" checkout -q --detach "$base"
+put nodes/.claude/skills/tdd/SKILL.md 'Nested.'
+put .Claude/Skills/review/SKILL.md 'Other case.'
+expect_guard refused 'a skill in another folder and in another letter case' "$(commit 'Hidden skills')" \
+	'::error::nodes/.claude/skills/tdd/SKILL.md:' '::error::.Claude/Skills/review/SKILL.md:'
+
+git -C "$repo" checkout -q --detach "$base"
+git -C "$repo" mv .claude/skills/tdd/SKILL.md tdd-skill.md
+expect_guard refused 'a skill moved out of .claude/' "$(commit 'Moved skill')" '::error::.claude/skills/tdd/SKILL.md:'
+
+git -C "$repo" checkout -q --detach "$base"
+put credentials/Sample.credentials.ts 'export const sample = 3;'
+expect_guard passed 'a change beside the skills that leaves them as they were' "$(commit 'Beside the skills')"
+base=$plain_base
+
 # A git command that fails stops the guard, so it does not pass. Here the head commit names a tree
 # whose object is missing, on a branch that gives no issue key, and git diff cannot list the
 # changed paths. This sample removes an object, so it runs last.
