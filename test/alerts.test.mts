@@ -1,0 +1,89 @@
+// Unit tests for the Weather Alert Get Many output and query (R-AL-01, R-AL-04, R-AL-06,
+// R-OUT-11). The answers are the recorded responses in test/fixtures/metalerts/.
+
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+import { alertQuery, simplifyAlerts } from '../nodes/MetNorwayWeather/alerts.ts';
+
+function recorded(name: string): unknown {
+	const path = fileURLToPath(new URL(`../test/fixtures/metalerts/${name}`, import.meta.url));
+	return JSON.parse(readFileSync(path, 'utf8')) as unknown;
+}
+
+describe('alertQuery', () => {
+	it('gives only the language when no filter is set', () => {
+		expect(alertQuery([['lang', 'en']])).toBe('lang=en');
+	});
+
+	it('encodes the values and keeps the order it is given', () => {
+		expect(
+			alertQuery([
+				['lang', 'no'],
+				['incidentName', 'storm 1'],
+				['lat', '60.3913'],
+			]),
+		).toBe('lang=no&incidentName=storm%201&lat=60.3913');
+	});
+});
+
+describe('simplifyAlerts', () => {
+	it('gives one item per feature in MET order, without resources or altitude fields', () => {
+		const body = recorded('ma-current-en-marine.json');
+		const items = simplifyAlerts(body, false);
+		expect(items).toHaveLength(29);
+		const first = items[0] as Record<string, unknown>;
+		expect(first.id).toBe('2.49.0.1.578.0.20261203191020.068');
+		expect(first.lang).toBe('en');
+		expect(first.intervalStart).toBe('2026-12-02T17:00:00+00:00');
+		expect(first.intervalEnd).toBe('2026-12-04T18:00:00+00:00');
+		expect(first.capUrl).toBe(
+			'https://api.met.no/weatherapi/metalerts/2.0/current?cap=2.49.0.1.578.0.20261203191020.068',
+		);
+		expect(first.county).toStrictEqual([]);
+		expect(first.type).toBe('Update');
+		for (const item of items) {
+			expect(item).not.toHaveProperty('resources');
+			expect(item).not.toHaveProperty('altitude_above_sea_level');
+			expect(item).not.toHaveProperty('ceiling_above_sea_level');
+			expect(item).not.toHaveProperty('geometry');
+		}
+	});
+
+	it('adds the geometry of each feature only when asked', () => {
+		const body = recorded('ma-current-nofilter.json') as { features: Array<{ geometry: unknown }> };
+		const items = simplifyAlerts(body, true);
+		expect(items).toHaveLength(31);
+		items.forEach((item, index) => {
+			expect(item.geometry).toStrictEqual(body.features[index]?.geometry);
+		});
+	});
+
+	it('leaves capUrl out when a feature has no application/xml resource', () => {
+		const body = {
+			lang: 'en',
+			features: [
+				{
+					type: 'Feature',
+					geometry: null,
+					when: { interval: ['a', 'b'] },
+					properties: {
+						id: 'x',
+						resources: [{ mimeType: 'image/png', uri: 'https://example.invalid/map.png' }],
+					},
+				},
+			],
+		};
+		const [item] = simplifyAlerts(body, false) as Array<Record<string, unknown>>;
+		expect(item).not.toHaveProperty('capUrl');
+		expect(item?.id).toBe('x');
+	});
+
+	it('gives no items for an answer with no features', () => {
+		expect(simplifyAlerts(recorded('ma-current-county99.json'), false)).toStrictEqual([]);
+	});
+
+	it('refuses an answer that has no list of features', () => {
+		expect(() => simplifyAlerts({ lang: 'en' }, false)).toThrow(/no list of alerts/);
+	});
+});
