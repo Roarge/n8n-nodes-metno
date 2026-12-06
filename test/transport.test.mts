@@ -120,6 +120,21 @@ describe('createMetRequester', () => {
 		expect((await pending).body).toBe('raw');
 	});
 
+	it('passes on an empty body as empty whatever its gzip or deflate encoding (R-REQ-02)', async () => {
+		for (const encoding of ['gzip', 'deflate']) {
+			const fake = fakeSend([
+				{
+					statusCode: 304,
+					headers: { 'content-type': 'application/json', 'content-encoding': encoding },
+					body: Buffer.alloc(0),
+				},
+			]);
+			const pending = createMetRequester(fake.send, contact)(path);
+			await vi.runAllTimersAsync();
+			expect(await pending).toMatchObject({ statusCode: 304, body: '', unreadable: false });
+		}
+	});
+
 	it('reads an unencoded text body as UTF-8 and keeps its leading space', async () => {
 		const fake = fakeSend([
 			{ headers: { 'content-type': 'text/plain;charset=UTF-8' }, body: Buffer.from(' MET - PROGNOSER\nø\n') },

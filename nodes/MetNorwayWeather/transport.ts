@@ -216,6 +216,11 @@ function headerValue(headers: Record<string, unknown>, name: string): string {
 // Undoes the Content-Encoding that MET applied. An unencoded body is returned as it is. The web
 // DecompressionStream does the work, so the node needs no import of a module that n8n Cloud refuses.
 async function decode(bytes: Buffer, encoding: string): Promise<Buffer> {
+	// An empty body has nothing to decode, whatever its Content-Encoding says (R-REQ-02). MET sends
+	// one with a 304 and gzip encoding, and the decoder would fail on it.
+	if (bytes.length === 0) {
+		return bytes;
+	}
 	switch (encoding) {
 		case '':
 		case 'identity':
