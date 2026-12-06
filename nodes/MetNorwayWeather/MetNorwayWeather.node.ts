@@ -984,10 +984,12 @@ export class MetNorwayWeather implements INodeType {
 					this.getNodeParameter('longitude', itemIndex) as string,
 				);
 
-			let path: string;
+			let path = '';
 			let simplify: (body: unknown) => IDataObject[];
 			// The least time between two requests for this URL, from its product (R-CA-03 to R-CA-05).
 			let minimumMs = 0;
+			// The error raised by the checks of this item, if any. It is thrown after the try statement.
+			let failed: { error: unknown } | undefined;
 			// The values are read and checked before any request. A refused value gives an error item with
 			// Continue On Fail, as an answer that fails does (R-ER-11, ROA-71).
 			try {
@@ -1090,11 +1092,15 @@ export class MetNorwayWeather implements INodeType {
 					simplify = (body) => simplifyForecast(body);
 				}
 			} catch (error) {
-				const refusal = refusalOf(node, error);
+				failed = { error };
+			}
+			if (failed !== undefined) {
+				// With Continue On Fail off the error stops the node as it was raised (R-ER-11), so n8n
+				// keeps its class, description and context. Only the error item is built from a refusal.
 				if (!this.continueOnFail()) {
-					throw refusal;
+					throw failed.error;
 				}
-				returnData.push(errorItem(refusal, itemIndex));
+				returnData.push(errorItem(refusalOf(node, failed.error), itemIndex));
 				continue;
 			}
 
