@@ -4,7 +4,7 @@
 // ceiling_above_sea_level (R-AL-06). The language, the alert period and the CAP link are copied
 // from the top level of the answer, from when.interval and from the application/xml resource.
 
-import type { IDataObject } from 'n8n-workflow';
+import { NodeOperationError, type IDataObject, type INode } from 'n8n-workflow';
 
 /** The product of Weather Alert Get Many, as R-OUT-04 names it in source (by path and version). */
 export const alertsProduct = 'metalerts/2.0';
@@ -14,6 +14,50 @@ const leftOut = new Set(['resources', 'altitude_above_sea_level', 'ceiling_above
 
 function isObject(value: unknown): value is Record<string, unknown> {
 	return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+// A County of one or two digits (R-AL-02).
+const countyForm = /^\d{1,2}$/;
+
+/**
+ * The County text of a Get Many request, padded to two digits (R-AL-02): `3` gives `03`. An
+ * empty County gives an empty text, which is not sent. Any other value throws an input error
+ * before a request is made.
+ */
+export function countyText(node: INode, value: string): string {
+	const county = value.trim();
+	if (county === '') {
+		return '';
+	}
+	if (!countyForm.test(county)) {
+		throw new NodeOperationError(
+			node,
+			'County must be one or two digits, such as 3 or 46, for one county',
+		);
+	}
+	return county.padStart(2, '0');
+}
+
+/**
+ * The Latitude and Longitude texts of a Get Many request (R-AL-03). Both empty gives undefined,
+ * which means no point filter. One without the other throws an input error before a request is
+ * made. The texts are returned as given; rounding is left to prepareCoordinates.
+ */
+export function pointText(
+	node: INode,
+	latitude: string,
+	longitude: string,
+): { latitude: string; longitude: string } | undefined {
+	if (latitude === '' && longitude === '') {
+		return undefined;
+	}
+	if (latitude === '' || longitude === '') {
+		throw new NodeOperationError(
+			node,
+			'Latitude and Longitude must be given together: give both for a point, or leave both empty',
+		);
+	}
+	return { latitude, longitude };
 }
 
 /**
