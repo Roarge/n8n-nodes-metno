@@ -48,6 +48,8 @@ Source: https://api.met.no/doc/TermsOfService
 7. Record every design choice, with the reason, in `docs/decisions/<issue-key>.md`, one file for each issue, for example `docs/decisions/ROA-10.md`. Create the file if the issue has none. Add nothing to `docs/decisions.md`, which holds the earlier entries. Two changes that are open at the same time then never edit the same lines.
 8. Run `npm run check` before you finish. It runs lint, type check, build and all tests.
 
+`.claude/skills/` holds skills for the way this project works: `tdd`, `codebase-design`, `domain-modeling`, `diagnosing-bugs`, `code-review` and `n8n-node-practice`. Each is a `SKILL.md` with a short description of when it applies. Read one when its description fits the task. They follow this file, and where they differ, this file decides.
+
 An automatic check rejects a pull request that changes any of these protected paths:
 
 - anything under `.github/`, `test/support/` or `test/fixtures/`
@@ -61,7 +63,7 @@ An automatic check rejects a pull request that changes any of these protected pa
 - anything under `features/`, and any `*.feature`, `*.feature.md` or `*.steps.*` file outside `test/acceptance/<issue-key>/` for the issue of the branch
 - under `nodes/` and `credentials/`, any file other than `.ts`, `.json`, `.svg` and `.png`
 - any path through a folder named `node_modules`, an `npm-shrinkwrap.json` in any folder, and `.tgz` and `.tar` archives
-- in any folder, a file or folder that coding agents or editors read as instructions or settings, such as a second `AGENTS.md`, an `.mcp.json`, or anything under `.vscode/` or `.devcontainer/` (`.github/scripts/pr-guard.sh` has the full list of names)
+- in any folder, a file or folder that coding agents or editors read as instructions or settings, such as a second `AGENTS.md`, an `.mcp.json`, or anything under `.claude/`, `.vscode/` or `.devcontainer/` (`.github/scripts/pr-guard.sh` has the full list of names)
 - `package-lock.json`, and the `scripts`, `dependencies`, `devDependencies`, `peerDependencies`, `optionalDependencies`, `overrides`, `bundledDependencies`, `bundleDependencies`, `workspaces`, `name`, `exports`, `imports`, `main`, `module`, `type` and `browser` fields of `package.json` (other fields, such as `version`, `files` and `n8n`, may change)
 - a symbolic link or a gitlink (submodule entry), in any folder
 
