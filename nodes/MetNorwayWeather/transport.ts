@@ -7,7 +7,7 @@ import { sleep } from 'n8n-workflow';
 import type { IHttpRequestOptions, IN8nHttpFullResponse } from 'n8n-workflow';
 import { buildUserAgent } from '../../credentials/userAgent';
 
-const metBase = 'https://api.met.no/weatherapi';
+export const metBase = 'https://api.met.no/weatherapi';
 
 // Least time between the start of one request and the start of the next (R-REQ-04). It keeps one
 // node at a quarter of MET's limit of 20 requests a second.

@@ -39,6 +39,7 @@ import { prepareHarbour, readTideTable, tidePath, tideProduct, unreadableError }
 import { simplifyTextForecast, textForecastFile, textForecastProduct } from './textForecast';
 import { buildSource, creditSource, oceanItemSource, sunMoonItemSource, withStatusWarning } from './source';
 import { createSpacedRequest } from './transport';
+import { alertMinimumMs, entryFor, forecastMinimumMs, normalisedUrl, storeResponse } from './store';
 
 // Statuses that give a body with data (R-OUT-02). Other statuses are reported by ROA-21.
 const bodyStatuses = [200, 203];
@@ -914,10 +915,13 @@ export class MetNorwayWeather implements INodeType {
 
 			let path: string;
 			let simplify: (body: unknown) => IDataObject[];
+			// The least time between two requests for this URL, from its product (R-CA-03 to R-CA-05).
+			let minimumMs = 0;
 			if (resource === 'weatherAlert') {
 				// Weather Alert takes its filters as query values (R-AL-01). Simplified output gives one
 				// item per alert, and an empty answer gives none (R-OUT-10).
 				path = alertPath(this, node, itemIndex);
+				minimumMs = alertMinimumMs;
 				const includeGeometry = Boolean(this.getNodeParameter('includeGeometry', itemIndex, false));
 				simplify = (body) => (body === '' ? [] : simplifyAlerts(body, includeGeometry));
 			} else if (resource === 'airQuality') {
@@ -1008,6 +1012,7 @@ export class MetNorwayWeather implements INodeType {
 					query += `&altitude=${altitude}`;
 				}
 				path = `/locationforecast/2.0/${detail}?${query}`;
+				minimumMs = forecastMinimumMs(Number(coordinates.latitude), Number(coordinates.longitude));
 				simplify = (body) => simplifyForecast(body);
 			}
 
@@ -1077,6 +1082,20 @@ export class MetNorwayWeather implements INodeType {
 				returnData.push(errorItem(error, itemIndex));
 				continue;
 			}
+
+			// The answer is recorded in the store of this node, under its normalised URL, before the
+			// items are made (R-CA-01, R-CA-11). Only an answer that has passed the checks above gets here.
+			storeResponse(
+				this.getWorkflowStaticData('node') as Record<string, unknown>,
+				entryFor({
+					url: normalisedUrl(path),
+					body: response.body,
+					status: response.statusCode,
+					headers: response.headers,
+					receivedAt: response.receivedAt,
+					minimumMs,
+				}),
+			);
 
 			// The source of an item is built from the answer as it was received (R-OUT-04). An Ocean
 			// Forecast item gets the same source as the Forecast items (R-OUT-04), and so does a Tide
