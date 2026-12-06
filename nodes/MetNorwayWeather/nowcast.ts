@@ -6,6 +6,9 @@
 import type { IDataObject } from 'n8n-workflow';
 import { simplifyForecast } from './simplify';
 
+/** The product of Nowcast Get, as R-OUT-04 names it in source (by path and version). */
+export const nowcastProduct = 'nowcast/2.0';
+
 /** The area Nowcast covers, as the 422 description names it (R-ER-04). */
 export const nowcastCoverage = 'Norway, Sweden, Finland and Denmark';
 
