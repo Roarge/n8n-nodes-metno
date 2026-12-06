@@ -58,10 +58,10 @@ execute
 - Where files sit and what each owns, as a shallow file tree:
 
 ```text
-nodes/MetNo/
-├── MetNo.node.ts     # node description and execute
-├── requests.ts       # one function per resource
-└── items.ts          # response to n8n items
+nodes/MetNorwayWeather/
+├── MetNorwayWeather.node.ts  # node description and execute
+├── coordinates.ts            # rounding and checks of a position
+└── errors.ts                 # what a failed request becomes
 ```
 
 - A `diff` when the point is what changes in a shape that already exists. Match the diff to the topic:
@@ -100,7 +100,7 @@ Do not claim a test passed that was not run, or that the live API was called whe
 
 ## A change handed over without a pull request
 
-When your task asks you to hand over a summary and a pull request is written from it, end the summary with the two parts below, in this form and in this order. They are read as written, so keep to the form.
+When your task asks you to hand over a summary and a pull request is written from it, end the summary with the two parts below, in this form and in this order.
 
 ````markdown
 ### Sketch
