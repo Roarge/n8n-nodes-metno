@@ -135,6 +135,32 @@ describe('createMetRequester', () => {
 		}
 	});
 
+	it('flags a body that cannot be decoded as unreadable, without throwing (R-ER-09)', async () => {
+		const corruptGzip = Buffer.concat([
+			Buffer.from([0x1f, 0x8b, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x03]),
+			Buffer.alloc(64, 0xff),
+		]);
+		const cutGzip = gzipSync(Buffer.from('{"alerts": []}'.repeat(100))).subarray(0, 40);
+		const corruptDeflate = Buffer.concat([Buffer.from([0x78, 0x9c]), Buffer.alloc(64, 0xff)]);
+		const cases: Array<[string, Buffer]> = [
+			['gzip', corruptGzip],
+			['gzip', cutGzip],
+			['deflate', corruptDeflate],
+		];
+		for (const [encoding, body] of cases) {
+			const fake = fakeSend([
+				{
+					headers: { 'content-type': 'application/json', 'content-encoding': encoding },
+					body,
+				},
+			]);
+			const pending = createMetRequester(fake.send, contact)(path);
+			await vi.runAllTimersAsync();
+			expect(await pending).toMatchObject({ statusCode: 200, body: '', unreadable: true });
+			expect(fake.send).toHaveBeenCalledTimes(1);
+		}
+	});
+
 	it('reads an unencoded text body as UTF-8 and keeps its leading space', async () => {
 		const fake = fakeSend([
 			{ headers: { 'content-type': 'text/plain;charset=UTF-8' }, body: Buffer.from(' MET - PROGNOSER\nø\n') },

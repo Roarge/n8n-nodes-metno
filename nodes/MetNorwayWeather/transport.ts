@@ -167,9 +167,22 @@ async function sendOnce(
 	const receivedAt = Date.now();
 
 	const headers = response.headers as Record<string, unknown>;
-	const bytes = await decode(toBuffer(response.body), headerValue(headers, 'content-encoding'));
-	const text = bytes.toString('utf8');
 	const contentType = headerValue(headers, 'content-type');
+	const decoded = await decode(toBuffer(response.body), headerValue(headers, 'content-encoding'));
+	// A body that cannot be decoded is unreadable, as one that is not JSON is (R-ER-09). The node
+	// gives the unreadable answer for it, with or without Continue On Fail.
+	if (decoded === undefined) {
+		return {
+			statusCode: response.statusCode,
+			headers,
+			body: '',
+			receivedAt,
+			html: isHtml(contentType),
+			unreadable: true,
+		};
+	}
+	const bytes = decoded;
+	const text = bytes.toString('utf8');
 	let body: unknown = text;
 	let unreadable = false;
 	// A body that is not JSON, although its content type says so, is kept as text and flagged, so
@@ -215,7 +228,8 @@ function headerValue(headers: Record<string, unknown>, name: string): string {
 
 // Undoes the Content-Encoding that MET applied. An unencoded body is returned as it is. The web
 // DecompressionStream does the work, so the node needs no import of a module that n8n Cloud refuses.
-async function decode(bytes: Buffer, encoding: string): Promise<Buffer> {
+// Gives undefined when the body is not a stream in the format its encoding names (R-ER-09).
+async function decode(bytes: Buffer, encoding: string): Promise<Buffer | undefined> {
 	// An empty body has nothing to decode, whatever its Content-Encoding says (R-REQ-02). MET sends
 	// one with a 304 and gzip encoding, and the decoder would fail on it.
 	if (bytes.length === 0) {
@@ -230,19 +244,21 @@ async function decode(bytes: Buffer, encoding: string): Promise<Buffer> {
 			return inflate(bytes, 'gzip');
 		case 'deflate':
 			// Most servers send the zlib format; some send the raw deflate stream.
-			try {
-				return await inflate(bytes, 'deflate');
-			} catch {
-				return await inflate(bytes, 'deflate-raw');
-			}
+			return (await inflate(bytes, 'deflate')) ?? (await inflate(bytes, 'deflate-raw'));
 		default:
 			throw new Error(`The answer from MET Norway uses an unsupported Content-Encoding: ${encoding}`);
 	}
 }
 
-async function inflate(bytes: Buffer, format: 'gzip' | 'deflate' | 'deflate-raw'): Promise<Buffer> {
-	const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream(format));
-	return Buffer.from(await new Response(stream).arrayBuffer());
+// Gives undefined when the bytes are not a stream in the format named. A corrupt or cut-off body
+// makes DecompressionStream throw a TypeError with no message, so the failure is not rethrown.
+async function inflate(bytes: Buffer, format: 'gzip' | 'deflate' | 'deflate-raw'): Promise<Buffer | undefined> {
+	try {
+		const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream(format));
+		return Buffer.from(await new Response(stream).arrayBuffer());
+	} catch {
+		return undefined;
+	}
 }
 
 function isJson(contentType: string): boolean {
