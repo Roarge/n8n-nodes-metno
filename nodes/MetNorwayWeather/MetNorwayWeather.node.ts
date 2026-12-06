@@ -5,7 +5,7 @@
 // Ocean Forecast has the operation Get, which asks Oceanforecast for a point (R-OC-01). The request
 // is sent through createSpacedRequest, after the Contact and the inputs have been checked.
 
-import { NodeApiError, NodeConnectionTypes, NodeOperationError } from 'n8n-workflow';
+import { NodeApiError, NodeConnectionTypes } from 'n8n-workflow';
 import type {
 	IDataObject,
 	IExecuteFunctions,
@@ -38,7 +38,7 @@ import { simplifySubseasonal, subseasonalCoverage, subseasonalProduct } from './
 import { prepareHarbour, readTideTable, tidePath, tideProduct, unreadableError } from './tide';
 import { simplifyTextForecast, textForecastFile, textForecastProduct } from './textForecast';
 import { buildSource, creditSource, oceanItemSource, sunMoonSource, withStatusWarning } from './source';
-import { createSpacedRequest, type MetResponse } from './transport';
+import { createSpacedRequest } from './transport';
 
 // Statuses that give a body with data (R-OUT-02). Other statuses are reported by ROA-21.
 const bodyStatuses = [200, 203];
@@ -55,16 +55,10 @@ function errorItem(error: Error, itemIndex: number): INodeExecutionData {
 // The product of Locationforecast, as R-OUT-04 names it in source.
 const forecastProduct = 'locationforecast/2.0';
 
-// Weather Alert Get Many (R-AL-01, R-AL-04, R-OUT-02, R-OUT-11). The query holds the language and
-// each filter that is set, in the order of this function. Simplified output gives one item per
-// alert, and Raw output gives MET's answer as it was sent.
-async function getAlerts(
-	context: IExecuteFunctions,
-	node: INode,
-	itemIndex: number,
-	request: (path: string, contact: string) => Promise<MetResponse>,
-	contact: string,
-): Promise<INodeExecutionData[]> {
+// The path of Weather Alert Get Many (R-AL-01, R-AL-04). The query holds the language and each
+// filter that is set, in the order of this function. The answer is then handled as the other
+// resources handle theirs.
+function alertPath(context: IExecuteFunctions, node: INode, itemIndex: number): string {
 	const text = (name: string, fallback = ''): string =>
 		String(context.getNodeParameter(name, itemIndex, fallback)).trim();
 
@@ -91,31 +85,7 @@ async function getAlerts(
 		pairs.push(['riskMatrixColor', colour]);
 	}
 
-	const path = `/metalerts/2.0/current.json?${alertQuery(pairs)}`;
-	const response = await request(path, contact);
-
-	if (!bodyStatuses.includes(response.statusCode)) {
-		throw new NodeOperationError(node, `MET Norway answered with status ${response.statusCode}`, {
-			itemIndex,
-		});
-	}
-
-	if (text('output', 'raw') === 'simplified') {
-		const includeGeometry = Boolean(context.getNodeParameter('includeGeometry', itemIndex, false));
-		return simplifyAlerts(response.body, includeGeometry).map((item) => ({
-			json: { ...item, source: structuredClone(creditSource) },
-			pairedItem: { item: itemIndex },
-		}));
-	}
-	return [
-		{
-			json: {
-				data: response.body as IDataObject,
-				source: structuredClone(creditSource),
-			},
-			pairedItem: { item: itemIndex },
-		},
-	];
+	return `/metalerts/2.0/current.json?${alertQuery(pairs)}`;
 }
 
 export class MetNorwayWeather implements INodeType {
@@ -931,10 +901,6 @@ export class MetNorwayWeather implements INodeType {
 			// The Contact is checked before every request (R-ID-07).
 			const contact = await getContact(this);
 			const resource = String(this.getNodeParameter('resource', itemIndex, 'forecast'));
-			if (resource === 'weatherAlert') {
-				returnData.push(...(await getAlerts(this, node, itemIndex, request, contact)));
-				continue;
-			}
 			const output = String(this.getNodeParameter('output', itemIndex, 'raw'));
 			// Latitude and Longitude are read only by the resources that take them.
 			const coordinatesOf = () =>
@@ -946,7 +912,13 @@ export class MetNorwayWeather implements INodeType {
 
 			let path: string;
 			let simplify: (body: unknown) => IDataObject[];
-			if (resource === 'airQuality') {
+			if (resource === 'weatherAlert') {
+				// Weather Alert takes its filters as query values (R-AL-01). Simplified output gives one
+				// item per alert, and an empty answer gives none (R-OUT-10).
+				path = alertPath(this, node, itemIndex);
+				const includeGeometry = Boolean(this.getNodeParameter('includeGeometry', itemIndex, false));
+				simplify = (body) => (body === '' ? [] : simplifyAlerts(body, includeGeometry));
+			} else if (resource === 'airQuality') {
 				// Air Quality takes a point with an area class, or a station alone, and an optional
 				// variable filter (R-AQ-01). Latitude and Longitude are read only for a point.
 				const locationType = String(this.getNodeParameter('locationType', itemIndex, 'coordinates'));
@@ -1064,6 +1036,8 @@ export class MetNorwayWeather implements INodeType {
 								? { resource: 'Ocean Forecast', coverage: oceanCoverage }
 								: resource === 'tide'
 									? { resource: 'Tide' }
+									: resource === 'weatherAlert'
+										? { resource: 'Weather Alert' }
 									: resource === 'textForecast'
 										? { resource: 'Text Forecast' }
 										: { resource: 'Forecast' };
