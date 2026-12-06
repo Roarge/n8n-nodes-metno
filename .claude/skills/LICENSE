@@ -5,12 +5,42 @@ licence below. They were changed to fit this repository: its rules, its
 decision records, its frozen acceptance tests and its checks. The code-review
 skill reviews its two axes one after the other instead of in parallel.
 
-The skill n8n-node-practice is this project's own and is covered by the
-licence of the repository.
+The skill pr is adapted from the same source and is used under the same
+licence. Its sketches of a summary come, through that source, from the
+show-me skill of Dex Horthy at HumanLayer, https://github.com/humanlayer/skills,
+which is used under the second licence below.
+
+The skills n8n-node-practice and resolving-conflicts are this project's own
+and are covered by the licence of the repository. The idea behind
+resolving-conflicts, reading why each side of a conflict exists before
+settling it and never aborting the merge, comes from the archived
+resolving-merge-conflicts skill of the same source.
 
 MIT License
 
 Copyright (c) 2026 Matt Pocock
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+MIT License
+
+Copyright (c) 2026 HumanLayer
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
