@@ -18,6 +18,13 @@ import type {
 } from 'n8n-workflow';
 import { alertQuery, simplifyAlerts } from './alerts';
 import { prepareAltitude } from './altitude';
+import {
+	airQualityAreaError,
+	airQualityCoverage,
+	airQualityProduct,
+	airQualityQuery,
+	simplifyAirQuality,
+} from './airQuality';
 import { statusError, stopsRequests, unreadableResponseError, unrecognisedPathError } from './errors';
 import { prepareCoordinates } from './coordinates';
 import { prepareDate } from './date';
@@ -140,6 +147,10 @@ export class MetNorwayWeather implements INodeType {
 				noDataExpression: true,
 				options: [
 					{
+						name: 'Air Quality',
+						value: 'airQuality',
+					},
+					{
 						name: 'Forecast',
 						value: 'forecast',
 					},
@@ -173,6 +184,117 @@ export class MetNorwayWeather implements INodeType {
 					},
 				],
 				default: 'forecast',
+			},
+			{
+				displayName: 'Operation',
+				name: 'operation',
+				type: 'options',
+				noDataExpression: true,
+				displayOptions: {
+					show: {
+						resource: ['airQuality'],
+					},
+				},
+				options: [
+					{
+						name: 'Get',
+						value: 'get',
+						action: 'Get an air quality forecast for a location',
+						description:
+							'Get the hourly and daily air quality forecast for Norway, by coordinates or by station. MET states that the availability and content of this product may change without notice.',
+					},
+				],
+				default: 'get',
+			},
+			{
+				displayName: 'Location Type',
+				name: 'locationType',
+				type: 'options',
+				displayOptions: {
+					show: {
+						resource: ['airQuality'],
+						operation: ['get'],
+					},
+				},
+				options: [
+					{
+						name: 'Coordinates',
+						value: 'coordinates',
+						description: 'Latitude and longitude of a point in Norway',
+					},
+					{
+						name: 'Station',
+						value: 'station',
+						description: 'A station code given by MET Norway',
+					},
+				],
+				default: 'coordinates',
+				description: 'Whether to ask for a point by its coordinates or for a station',
+			},
+			{
+				displayName: 'Area Class',
+				name: 'areaClass',
+				type: 'options',
+				displayOptions: {
+					show: {
+						resource: ['airQuality'],
+						operation: ['get'],
+						locationType: ['coordinates'],
+					},
+				},
+				options: [
+					{
+						name: 'Grunnkrets',
+						value: 'grunnkrets',
+						description: 'The smallest statistical area, the default',
+					},
+					{
+						name: 'Fylke',
+						value: 'fylke',
+						description: 'The county',
+					},
+					{
+						name: 'Kommune',
+						value: 'kommune',
+						description: 'The municipality',
+					},
+					{
+						name: 'Delomrade',
+						value: 'delomrade',
+						description: 'The part of a municipality',
+					},
+				],
+				default: 'grunnkrets',
+				description: 'The area class of the location that MET reports',
+			},
+			{
+				displayName: 'Station',
+				name: 'station',
+				type: 'string',
+				displayOptions: {
+					show: {
+						resource: ['airQuality'],
+						operation: ['get'],
+						locationType: ['station'],
+					},
+				},
+				default: '',
+				placeholder: 'e.g. ABC123',
+				description: 'The station code, sent to MET Norway as it is given',
+			},
+			{
+				displayName: 'Variable',
+				name: 'variable',
+				type: 'string',
+				displayOptions: {
+					show: {
+						resource: ['airQuality'],
+						operation: ['get'],
+					},
+				},
+				default: '',
+				placeholder: 'e.g. no2_concentration',
+				description: 'A variable name to ask for only that variable. Leave empty to ask for all variables.',
 			},
 			{
 				displayName: 'Operation',
@@ -450,7 +572,7 @@ export class MetNorwayWeather implements INodeType {
 				type: 'options',
 				displayOptions: {
 					show: {
-						resource: ['forecast', 'nowcast', 'oceanForecast', 'subseasonalForecast', 'sunAndMoon', 'textForecast', 'tide'],
+						resource: ['airQuality', 'forecast', 'nowcast', 'oceanForecast', 'subseasonalForecast', 'sunAndMoon', 'textForecast', 'tide'],
 						operation: ['get', 'sun', 'moon'],
 					},
 				},
@@ -459,7 +581,7 @@ export class MetNorwayWeather implements INodeType {
 						name: 'Simplified',
 						value: 'simplified',
 						description:
-							'Forecast, Nowcast, Ocean Forecast and Subseasonal Forecast: one item per time step, with each value named by its path and its unit in units. Sun and Moon: four items, one per event. Text Forecast: one item per area, with its title and text as MET sent them. Tide: one item per row of the table.',
+							'Air Quality: one item per entry, with each value under its name and its unit in units, and the location. Forecast, Nowcast, Ocean Forecast and Subseasonal Forecast: one item per time step, with each value named by its path and its unit in units. Sun and Moon: four items, one per event. Text Forecast: one item per area, with its title and text as MET sent them. Tide: one item per row of the table.',
 					},
 					{
 						name: 'Raw',
@@ -507,6 +629,38 @@ export class MetNorwayWeather implements INodeType {
 					show: {
 						resource: ['forecast', 'nowcast', 'oceanForecast', 'subseasonalForecast', 'sunAndMoon'],
 						operation: ['get', 'sun', 'moon'],
+					},
+				},
+				default: '',
+				placeholder: 'e.g. 5.3221',
+				description: 'Longitude in decimal degrees, from -180 to 180, rounded to four decimals',
+			},
+			{
+				displayName: 'Latitude',
+				name: 'latitude',
+				type: 'string',
+				required: true,
+				displayOptions: {
+					show: {
+						resource: ['airQuality'],
+						operation: ['get'],
+						locationType: ['coordinates'],
+					},
+				},
+				default: '',
+				placeholder: 'e.g. 60.3913',
+				description: 'Latitude in decimal degrees, from -90 to 90, rounded to four decimals',
+			},
+			{
+				displayName: 'Longitude',
+				name: 'longitude',
+				type: 'string',
+				required: true,
+				displayOptions: {
+					show: {
+						resource: ['airQuality'],
+						operation: ['get'],
+						locationType: ['coordinates'],
 					},
 				},
 				default: '',
@@ -792,7 +946,25 @@ export class MetNorwayWeather implements INodeType {
 
 			let path: string;
 			let simplify: (body: unknown) => IDataObject[];
-			if (resource === 'tide') {
+			if (resource === 'airQuality') {
+				// Air Quality takes a point with an area class, or a station alone, and an optional
+				// variable filter (R-AQ-01). Latitude and Longitude are read only for a point.
+				const locationType = String(this.getNodeParameter('locationType', itemIndex, 'coordinates'));
+				let target: { latitude: string; longitude: string; areaClass: string } | { station: string };
+				if (locationType === 'station') {
+					target = { station: String(this.getNodeParameter('station', itemIndex, '')) };
+				} else {
+					const coordinates = coordinatesOf();
+					target = {
+						latitude: coordinates.latitude,
+						longitude: coordinates.longitude,
+						areaClass: String(this.getNodeParameter('areaClass', itemIndex, 'grunnkrets')),
+					};
+				}
+				const variable = String(this.getNodeParameter('variable', itemIndex, ''));
+				path = `/airqualityforecast/0.1/?${airQualityQuery(node, target, variable, itemIndex)}`;
+				simplify = (body) => simplifyAirQuality(body);
+			} else if (resource === 'tide') {
 				// The Harbour is trimmed, lower-cased and sent percent-encoded as UTF-8 (R-TD-01).
 				const harbour = prepareHarbour(node, String(this.getNodeParameter('harbour', itemIndex, '')));
 				path = tidePath(harbour);
@@ -882,6 +1054,8 @@ export class MetNorwayWeather implements INodeType {
 				const area =
 					resource === 'sunAndMoon'
 						? { resource: 'Sun and Moon' }
+						: resource === 'airQuality'
+							? { resource: 'Air Quality', coverage: airQualityCoverage }
 						: resource === 'nowcast'
 							? { resource: 'Nowcast', coverage: nowcastCoverage }
 							: resource === 'subseasonalForecast'
@@ -893,7 +1067,10 @@ export class MetNorwayWeather implements INodeType {
 									: resource === 'textForecast'
 										? { resource: 'Text Forecast' }
 										: { resource: 'Forecast' };
-				const error = statusError(node, response, { ...area, itemIndex });
+				// Air Quality answers a point outside Norway with its own JSON 400 (R-AQ-05).
+				const error =
+					(resource === 'airQuality' ? airQualityAreaError(node, response, itemIndex) : undefined) ??
+					statusError(node, response, { ...area, itemIndex });
 				if (stopsRequests(response.statusCode)) {
 					stopped = error;
 				}
@@ -932,6 +1109,8 @@ export class MetNorwayWeather implements INodeType {
 			const product =
 				resource === 'forecast'
 					? forecastProduct
+					: resource === 'airQuality'
+						? airQualityProduct
 					: resource === 'oceanForecast'
 						? oceanProduct
 						: resource === 'tide'
