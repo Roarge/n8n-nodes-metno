@@ -33,11 +33,11 @@ import { nowcastCoverage, nowcastProduct, simplifyNowcast } from './nowcast';
 import { isInlandAnswer, oceanCoverage, oceanInlandError, oceanProduct, simplifyOcean } from './ocean';
 import { prepareOffset } from './offset';
 import { simplifyForecast } from './simplify';
-import { simplifySunMoon, type SunMoonOperation } from './sunMoon';
+import { simplifySunMoon, sunriseProduct, type SunMoonOperation } from './sunMoon';
 import { simplifySubseasonal, subseasonalCoverage, subseasonalProduct } from './subseasonal';
 import { prepareHarbour, readTideTable, tidePath, tideProduct, unreadableError } from './tide';
 import { simplifyTextForecast, textForecastFile, textForecastProduct } from './textForecast';
-import { buildSource, creditSource, oceanItemSource, sunMoonSource, withStatusWarning } from './source';
+import { buildSource, creditSource, oceanItemSource, sunMoonItemSource, withStatusWarning } from './source';
 import { createSpacedRequest } from './transport';
 
 // Statuses that give a body with data (R-OUT-02). Other statuses are reported by ROA-21.
@@ -1079,7 +1079,7 @@ export class MetNorwayWeather implements INodeType {
 			// The source of an item is built from the answer as it was received (R-OUT-04). An Ocean
 			// Forecast item gets the same source as the Forecast items (R-OUT-04), and so does a Tide
 			// item, with the product tidalwater/1.1. Weather Alert and Nowcast items name their products
-			// metalerts/2.0 and nowcast/2.0 (ROA-69).
+			// metalerts/2.0 and nowcast/2.0 (ROA-69). Sun and Moon items name sunrise/3.0 (ROA-70).
 			const product =
 				resource === 'forecast'
 					? forecastProduct
@@ -1097,7 +1097,9 @@ export class MetNorwayWeather implements INodeType {
 										? alertsProduct
 										: resource === 'nowcast'
 											? nowcastProduct
-											: undefined;
+											: resource === 'sunAndMoon'
+												? sunriseProduct
+												: undefined;
 			const source =
 				product === undefined
 					? creditSource
@@ -1118,7 +1120,7 @@ export class MetNorwayWeather implements INodeType {
 				// names it, and an Ocean Forecast item names the derived snapped (R-OUT-06).
 				const itemSource = withStatusWarning(
 					resource === 'sunAndMoon'
-						? sunMoonSource
+						? sunMoonItemSource(source)
 						: resource === 'oceanForecast'
 							? oceanItemSource(source)
 							: source,
