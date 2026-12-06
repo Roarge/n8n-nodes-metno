@@ -131,6 +131,33 @@ export function entryFor(options: {
 	};
 }
 
+/**
+ * The entry after a 304 (R-CA-08): the body, status, Last-Modified and fetchedAt stay as they
+ * were, and Expires, Date and the receipt time become those of the 304. The 304 sets revalidatedAt
+ * to its receipt time, and the next allowed time is computed as R-CA-03 says. The argument is not
+ * changed.
+ */
+export function revalidatedEntry(
+	entry: StoredResponse,
+	options: { headers: Record<string, unknown>; receivedAt: number; minimumMs: number },
+): StoredResponse {
+	const expires = rawHeader(options.headers, 'expires');
+	const date = rawHeader(options.headers, 'date');
+	return {
+		...entry,
+		expires,
+		date,
+		receivedAt: options.receivedAt,
+		revalidatedAt: options.receivedAt,
+		nextAllowedAt: nextAllowedTime({
+			receivedAt: options.receivedAt,
+			expires,
+			date,
+			minimumMs: options.minimumMs,
+		}),
+	};
+}
+
 /** Records an entry in the static data of a node, replacing the one with the same URL (R-CA-11). */
 export function storeResponse(staticData: Record<string, unknown>, entry: StoredResponse): void {
 	const current = staticData[storeKey];
