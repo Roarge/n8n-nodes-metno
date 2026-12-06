@@ -6,6 +6,9 @@
 
 import type { IDataObject } from 'n8n-workflow';
 
+/** The product of Weather Alert Get Many, as R-OUT-04 names it in source (by path and version). */
+export const alertsProduct = 'metalerts/2.0';
+
 // Properties that a simplified alert item leaves out (R-AL-04, R-AL-06).
 const leftOut = new Set(['resources', 'altitude_above_sea_level', 'ceiling_above_sea_level']);
 

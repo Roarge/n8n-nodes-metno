@@ -16,7 +16,7 @@ import type {
 	INodeType,
 	INodeTypeDescription,
 } from 'n8n-workflow';
-import { alertQuery, simplifyAlerts } from './alerts';
+import { alertQuery, alertsProduct, simplifyAlerts } from './alerts';
 import { prepareAltitude } from './altitude';
 import {
 	airQualityAreaError,
@@ -29,7 +29,7 @@ import { statusError, stopsRequests, unreadableResponseError, unrecognisedPathEr
 import { prepareCoordinates } from './coordinates';
 import { prepareDate } from './date';
 import { credentialType, getContact } from './credential';
-import { nowcastCoverage, simplifyNowcast } from './nowcast';
+import { nowcastCoverage, nowcastProduct, simplifyNowcast } from './nowcast';
 import { isInlandAnswer, oceanCoverage, oceanInlandError, oceanProduct, simplifyOcean } from './ocean';
 import { prepareOffset } from './offset';
 import { simplifyForecast } from './simplify';
@@ -1076,10 +1076,10 @@ export class MetNorwayWeather implements INodeType {
 				continue;
 			}
 
-			// The source of a Forecast item is built from the answer as it was received (R-OUT-04).
-			// Nowcast items keep the credit alone until their product is given (ROA-13 decision 3).
-			// An Ocean Forecast item gets the same source as the Forecast items (R-OUT-04), and so
-			// does a Tide item, with the product tidalwater/1.1.
+			// The source of an item is built from the answer as it was received (R-OUT-04). An Ocean
+			// Forecast item gets the same source as the Forecast items (R-OUT-04), and so does a Tide
+			// item, with the product tidalwater/1.1. Weather Alert and Nowcast items name their products
+			// metalerts/2.0 and nowcast/2.0 (ROA-69).
 			const product =
 				resource === 'forecast'
 					? forecastProduct
@@ -1093,7 +1093,11 @@ export class MetNorwayWeather implements INodeType {
 								? subseasonalProduct
 								: resource === 'textForecast'
 									? textForecastProduct
-									: undefined;
+									: resource === 'weatherAlert'
+										? alertsProduct
+										: resource === 'nowcast'
+											? nowcastProduct
+											: undefined;
 			const source =
 				product === undefined
 					? creditSource
