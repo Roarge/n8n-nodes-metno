@@ -60,12 +60,12 @@ export function createMetRequester(
  */
 export function createSpacedRequest(
 	send: Send,
-): (path: string, contact: string) => Promise<MetResponse> {
+): (path: string, contact: string, ifModifiedSince?: string) => Promise<MetResponse> {
 	let queue: Promise<unknown> = Promise.resolve();
 	let lastStart: number | undefined;
 
 	// Sends one GET to `url`, once the sends before it have finished and the spacing has passed.
-	const sendSpaced = (url: string, contact: string): Promise<MetResponse> => {
+	const sendSpaced = (url: string, contact: string, ifModifiedSince?: string): Promise<MetResponse> => {
 		const result = queue.then(async () => {
 			if (lastStart !== undefined) {
 				const wait = lastStart + minimumStartGapMs - Date.now();
@@ -74,7 +74,7 @@ export function createSpacedRequest(
 				}
 			}
 			lastStart = Date.now();
-			return sendOnce(send, url, contact);
+			return sendOnce(send, url, contact, ifModifiedSince);
 		});
 		// The next send waits for this one to finish, whether it succeeded or failed.
 		queue = result.then(
@@ -84,11 +84,11 @@ export function createSpacedRequest(
 		return result;
 	};
 
-	return async (path: string, contact: string) => {
+	return async (path: string, contact: string, ifModifiedSince?: string) => {
 		let url = metBase + path;
 		let redirects = 0;
 		for (;;) {
-			const response = await sendSpaced(url, contact);
+			const response = await sendSpaced(url, contact, ifModifiedSince);
 			const location = redirectLocation(response.statusCode, response.headers);
 			if (location === undefined) {
 				return response;
@@ -144,13 +144,20 @@ function redirectLocation(statusCode: number, headers: Record<string, unknown>):
 	return typeof value === 'string' && value.trim() !== '' ? value.trim() : undefined;
 }
 
-async function sendOnce(send: Send, url: string, contact: string): Promise<MetResponse> {
+async function sendOnce(
+	send: Send,
+	url: string,
+	contact: string,
+	ifModifiedSince: string | undefined,
+): Promise<MetResponse> {
 	const response = await send({
 		url,
 		method: 'GET',
 		headers: {
 			'Accept-Encoding': 'gzip, deflate',
 			'User-Agent': buildUserAgent(contact),
+			// Sent byte for byte as the stored Last-Modified was received (R-CA-07).
+			...(ifModifiedSince === undefined ? {} : { 'If-Modified-Since': ifModifiedSince }),
 		},
 		encoding: 'arraybuffer',
 		returnFullResponse: true,

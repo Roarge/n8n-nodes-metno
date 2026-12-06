@@ -48,20 +48,25 @@ function headerNamed(headers: Record<string, unknown>, name: string): unknown {
 
 /**
  * Returns the `source` of a Forecast item. `receivedAt` is the time, in milliseconds since 1970,
- * at which MET's answer was received, and becomes `fetchedAt`. `revalidatedAt` is null and
- * `fromStore` false, since every answer here is a fresh 200.
+ * at which MET's answer was received, and becomes `fetchedAt`. For a fresh answer `revalidatedAt`
+ * is null and `fromStore` false. For a body served from the store, `fromStore` is true and
+ * `revalidatedAt` is the time of its last 304 in milliseconds since 1970, or null when it has none
+ * (R-OUT-04, R-CA-08). `receivedAt` is then the time the body was first fetched.
  */
 export function buildSource(options: {
 	receivedAt: number;
 	headers: Record<string, unknown>;
 	product: string;
+	fromStore?: boolean;
+	revalidatedAt?: number | null;
 }): Record<string, unknown> {
+	const revalidatedAt = options.revalidatedAt ?? null;
 	return {
 		fetchedAt: new Date(options.receivedAt).toISOString(),
-		revalidatedAt: null,
+		revalidatedAt: revalidatedAt === null ? null : new Date(revalidatedAt).toISOString(),
 		expires: httpDateToIso(headerNamed(options.headers, 'expires')),
 		lastModified: httpDateToIso(headerNamed(options.headers, 'last-modified')),
-		fromStore: false,
+		fromStore: options.fromStore === true,
 		product: options.product,
 		...creditSource,
 	};

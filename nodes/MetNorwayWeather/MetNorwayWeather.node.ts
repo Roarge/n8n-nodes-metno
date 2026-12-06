@@ -39,7 +39,16 @@ import { prepareHarbour, readTideTable, tidePath, tideProduct, unreadableError }
 import { simplifyTextForecast, textForecastFile, textForecastProduct } from './textForecast';
 import { buildSource, creditSource, oceanItemSource, sunMoonItemSource, withStatusWarning } from './source';
 import { createSpacedRequest } from './transport';
-import { alertMinimumMs, entryFor, forecastMinimumMs, normalisedUrl, storeResponse } from './store';
+import {
+	alertMinimumMs,
+	entryFor,
+	forecastMinimumMs,
+	normalisedUrl,
+	revalidatedEntry,
+	storedEntries,
+	storeResponse,
+	type StoredResponse,
+} from './store';
 
 // Statuses that give a body with data (R-OUT-02). Other statuses are reported by ROA-21.
 const bodyStatuses = [200, 203];
@@ -89,6 +98,56 @@ function alertPath(context: IExecuteFunctions, node: INode, itemIndex: number): 
 	}
 
 	return `/metalerts/2.0/current.json?${alertQuery(pairs)}`;
+}
+
+// The product named in the source of the items of each resource (R-OUT-04, ROA-69, ROA-70).
+function productOf(resource: string): string | undefined {
+	return resource === 'forecast'
+		? forecastProduct
+		: resource === 'airQuality'
+			? airQualityProduct
+			: resource === 'oceanForecast'
+				? oceanProduct
+				: resource === 'tide'
+					? tideProduct
+					: resource === 'subseasonalForecast'
+						? subseasonalProduct
+						: resource === 'textForecast'
+							? textForecastProduct
+							: resource === 'weatherAlert'
+								? alertsProduct
+								: resource === 'nowcast'
+									? nowcastProduct
+									: resource === 'sunAndMoon'
+										? sunriseProduct
+										: undefined;
+}
+
+// What the items of one answer are made from: MET's status and body, and the source of the items.
+// A body served from the store is given in this shape too, so its items are shaped as a fresh one's.
+interface Answer {
+	statusCode: number;
+	body: unknown;
+	source: Record<string, unknown>;
+}
+
+// The answer for a body served from the store (R-CA-06, R-CA-08): its source says it came from the
+// store, with the time it was first fetched and the time of its last revalidation.
+function servedAnswer(entry: StoredResponse, product: string | undefined): Answer {
+	return {
+		statusCode: entry.status,
+		body: entry.body,
+		source:
+			product === undefined
+				? creditSource
+				: buildSource({
+						receivedAt: entry.fetchedAt,
+						headers: { expires: entry.expires, 'last-modified': entry.lastModified },
+						product,
+						fromStore: true,
+						revalidatedAt: entry.revalidatedAt,
+					}),
+	};
 }
 
 export class MetNorwayWeather implements INodeType {
@@ -1016,7 +1075,59 @@ export class MetNorwayWeather implements INodeType {
 				simplify = (body) => simplifyForecast(body);
 			}
 
-			const response = await request(path, contact);
+			// The URL, its product and the way its items are made, whether the answer is fresh or stored.
+			const url = normalisedUrl(path);
+			const product = productOf(resource);
+			const itemsOf = (answer: Answer): INodeExecutionData[] => {
+				// Simplified output gives one item per time step, event or record, each with the source of
+				// the answer (R-FC-02, R-SM-03, R-OUT-06). Raw output keeps MET's body as data.
+				if (output === 'simplified') {
+					// A point on land gets MET's answer with no time steps, which is an input error here
+					// (R-OC-02). Raw output keeps the answer as it is.
+					if (resource === 'oceanForecast' && isInlandAnswer(answer.body)) {
+						throw oceanInlandError(node, itemIndex);
+					}
+					// A Sun or Moon item holds the derived timeUtc, so its source names it, and an Ocean
+					// Forecast item names the derived snapped (R-OUT-06).
+					const itemSource = withStatusWarning(
+						resource === 'sunAndMoon'
+							? sunMoonItemSource(answer.source)
+							: resource === 'oceanForecast'
+								? oceanItemSource(answer.source)
+								: answer.source,
+						answer.statusCode,
+					);
+					return simplify(answer.body).map((item) => ({
+						json: { ...item, source: structuredClone(itemSource) },
+						pairedItem: { item: itemIndex },
+					}));
+				}
+				return [
+					{
+						json: {
+							data: answer.body as IDataObject,
+							source: withStatusWarning({ ...answer.source }, answer.statusCode),
+						},
+						pairedItem: { item: itemIndex },
+					},
+				];
+			};
+
+			// The stored entry of this URL, if the node has one (R-CA-01). A repeat before its next allowed
+			// time is answered from the store, and no request is sent (R-CA-06).
+			const stored = storedEntries(this.getWorkflowStaticData('node')).find((entry) => entry.url === url);
+			if (stored !== undefined && Date.now() < stored.nextAllowedAt) {
+				returnData.push(...itemsOf(servedAnswer(stored, product)));
+				continue;
+			}
+
+			// A repeat after the next allowed time asks again with If-Modified-Since, equal to the stored
+			// Last-Modified (R-CA-07). A 203 is never sent one, as its version does not support it (R-CA-09).
+			const conditional =
+				stored !== undefined && stored.status !== 203 && stored.lastModified !== null
+					? stored.lastModified
+					: undefined;
+			const response = await request(path, contact, conditional);
 
 			// A redirect that was not followed, or an HTML page given as a success, is not MET's data
 			// (R-REQ-06, R-ER-08). A failing status with an HTML body is still a status error.
@@ -1026,6 +1137,19 @@ export class MetNorwayWeather implements INodeType {
 					throw error;
 				}
 				returnData.push(errorItem(error, itemIndex));
+				continue;
+			}
+
+			// MET answered 304 to a conditional request: the stored body is kept, its timing is taken from
+			// the 304, and the body is returned as from the store (R-CA-08).
+			if (stored !== undefined && conditional !== undefined && response.statusCode === 304) {
+				const revalidated = revalidatedEntry(stored, {
+					headers: response.headers,
+					receivedAt: response.receivedAt,
+					minimumMs,
+				});
+				storeResponse(this.getWorkflowStaticData('node') as Record<string, unknown>, revalidated);
+				returnData.push(...itemsOf(servedAnswer(revalidated, product)));
 				continue;
 			}
 
@@ -1088,7 +1212,7 @@ export class MetNorwayWeather implements INodeType {
 			storeResponse(
 				this.getWorkflowStaticData('node') as Record<string, unknown>,
 				entryFor({
-					url: normalisedUrl(path),
+					url,
 					body: response.body,
 					status: response.statusCode,
 					headers: response.headers,
@@ -1101,67 +1225,20 @@ export class MetNorwayWeather implements INodeType {
 			// Forecast item gets the same source as the Forecast items (R-OUT-04), and so does a Tide
 			// item, with the product tidalwater/1.1. Weather Alert and Nowcast items name their products
 			// metalerts/2.0 and nowcast/2.0 (ROA-69). Sun and Moon items name sunrise/3.0 (ROA-70).
-			const product =
-				resource === 'forecast'
-					? forecastProduct
-					: resource === 'airQuality'
-						? airQualityProduct
-					: resource === 'oceanForecast'
-						? oceanProduct
-						: resource === 'tide'
-							? tideProduct
-							: resource === 'subseasonalForecast'
-								? subseasonalProduct
-								: resource === 'textForecast'
-									? textForecastProduct
-									: resource === 'weatherAlert'
-										? alertsProduct
-										: resource === 'nowcast'
-											? nowcastProduct
-											: resource === 'sunAndMoon'
-												? sunriseProduct
-												: undefined;
-			const source =
-				product === undefined
-					? creditSource
-					: buildSource({
-							receivedAt: response.receivedAt,
-							headers: response.headers,
-							product,
-						});
-
-			if (output === 'simplified') {
-				// A point on land gets MET's answer with no time steps, which is an input error here
-				// (R-OC-02). Raw output keeps the answer as it is.
-				if (resource === 'oceanForecast' && isInlandAnswer(response.body)) {
-					throw oceanInlandError(node, itemIndex);
-				}
-				// One item per time step or per event, each with the same source as the raw item
-				// (R-FC-02, R-SM-03). A Sun or Moon item holds the derived timeUtc, so its source
-				// names it, and an Ocean Forecast item names the derived snapped (R-OUT-06).
-				const itemSource = withStatusWarning(
-					resource === 'sunAndMoon'
-						? sunMoonItemSource(source)
-						: resource === 'oceanForecast'
-							? oceanItemSource(source)
-							: source,
-					response.statusCode,
-				);
-				for (const item of simplify(response.body)) {
-					returnData.push({
-						json: { ...item, source: structuredClone(itemSource) },
-						pairedItem: { item: itemIndex },
-					});
-				}
-			} else {
-				returnData.push({
-					json: {
-						data: response.body as IDataObject,
-						source: withStatusWarning({ ...source }, response.statusCode),
-					},
-					pairedItem: { item: itemIndex },
-				});
-			}
+			returnData.push(
+				...itemsOf({
+					statusCode: response.statusCode,
+					body: response.body,
+					source:
+						product === undefined
+							? creditSource
+							: buildSource({
+									receivedAt: response.receivedAt,
+									headers: response.headers,
+									product,
+								}),
+				}),
+			);
 		}
 
 		return [returnData];
