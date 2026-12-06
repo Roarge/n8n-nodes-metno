@@ -10,6 +10,9 @@ import type { IDataObject } from 'n8n-workflow';
 
 export type SunMoonOperation = 'sun' | 'moon';
 
+/** The product of Get Sun Events and Get Moon Events, as R-OUT-04 names it in source (by path and version). */
+export const sunriseProduct = 'sunrise/3.0';
+
 interface EventSpec {
 	event: string;
 	// The fields MET gives for the event, which its item holds even when MET leaves them out.
