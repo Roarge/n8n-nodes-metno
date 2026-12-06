@@ -16,7 +16,7 @@ import type {
 	INodeType,
 	INodeTypeDescription,
 } from 'n8n-workflow';
-import { alertQuery, alertsProduct, simplifyAlerts } from './alerts';
+import { alertQuery, alertsProduct, countyText, pointText, simplifyAlerts } from './alerts';
 import { prepareAltitude } from './altitude';
 import {
 	airQualityAreaError,
@@ -67,17 +67,19 @@ function alertPath(context: IExecuteFunctions, node: INode, itemIndex: number): 
 		['event', 'event'],
 		['incidentName', 'incidentName'],
 		['geographicDomain', 'geographicDomain'],
-		['county', 'county'],
 	] as const) {
 		const value = text(parameter);
 		if (value !== '') {
 			pairs.push([name, value]);
 		}
 	}
-	const latitude = text('latitude');
-	const longitude = text('longitude');
-	if (latitude !== '' || longitude !== '') {
-		const coordinates = prepareCoordinates(node, latitude, longitude);
+	const county = countyText(node, text('county'));
+	if (county !== '') {
+		pairs.push(['county', county]);
+	}
+	const point = pointText(node, text('latitude'), text('longitude'));
+	if (point !== undefined) {
+		const coordinates = prepareCoordinates(node, point.latitude, point.longitude);
 		pairs.push(['lat', coordinates.latitude], ['lon', coordinates.longitude]);
 	}
 	const colour = text('riskMatrixColor').toLowerCase();

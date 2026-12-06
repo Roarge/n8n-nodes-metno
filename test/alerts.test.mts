@@ -4,7 +4,17 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { alertQuery, simplifyAlerts } from '../nodes/MetNorwayWeather/alerts.ts';
+import { NodeOperationError, type INode } from 'n8n-workflow';
+import { alertQuery, countyText, pointText, simplifyAlerts } from '../nodes/MetNorwayWeather/alerts.ts';
+
+const node = {
+	id: 'unit-test-node',
+	name: 'MET Norway Weather',
+	type: 'n8n-nodes-metno.metNorwayWeather',
+	typeVersion: 1,
+	position: [0, 0],
+	parameters: {},
+} as INode;
 
 function recorded(name: string): unknown {
 	const path = fileURLToPath(new URL(`../test/fixtures/metalerts/${name}`, import.meta.url));
@@ -85,5 +95,44 @@ describe('simplifyAlerts', () => {
 
 	it('refuses an answer that has no list of features', () => {
 		expect(() => simplifyAlerts({ lang: 'en' }, false)).toThrow(/no list of alerts/);
+	});
+});
+
+describe('countyText', () => {
+	it('pads one digit to two', () => {
+		expect(countyText(node, '3')).toBe('03');
+		expect(countyText(node, '9')).toBe('09');
+	});
+
+	it('sends two digits unchanged and trims surrounding spaces', () => {
+		expect(countyText(node, '03')).toBe('03');
+		expect(countyText(node, ' 46 ')).toBe('46');
+	});
+
+	it('gives nothing for an empty County, which is not sent', () => {
+		expect(countyText(node, '')).toBe('');
+	});
+
+	it.each(['123', '4a', '-3', '3.0', '03,46'])('refuses %s with an input error', (county) => {
+		expect(() => countyText(node, county)).toThrow(NodeOperationError);
+		expect(() => countyText(node, county)).toThrow(/County/);
+	});
+});
+
+describe('pointText', () => {
+	it('gives both coordinates when both are set, as they were typed', () => {
+		expect(pointText(node, '60.3913', '5.3221')).toEqual({ latitude: '60.3913', longitude: '5.3221' });
+	});
+
+	it('gives nothing when neither is set', () => {
+		expect(pointText(node, '', '')).toBeUndefined();
+	});
+
+	it.each([
+		['60.3913', ''],
+		['', '5.3221'],
+	])('refuses latitude %s with longitude %s, saying both are needed', (latitude, longitude) => {
+		expect(() => pointText(node, latitude, longitude)).toThrow(NodeOperationError);
+		expect(() => pointText(node, latitude, longitude)).toThrow(/Latitude and Longitude must be given together/);
 	});
 });
