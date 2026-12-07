@@ -96,6 +96,14 @@ export function alertCurrentPath(node: INode, text: (name: string, fallback?: st
 }
 
 /**
+ * The path of Weather Alert Get Examples and of the trigger's manual sample (R-AL-10). Only the
+ * language is sent: no filter is part of MET's example request.
+ */
+export function alertExamplePath(language: string): string {
+	return `/metalerts/2.0/example.json?${alertQuery([['lang', language]])}`;
+}
+
+/**
  * The query string for a Get Many request, from the pairs given in the order they are to be
  * sent. Each name and value is percent-encoded.
  */

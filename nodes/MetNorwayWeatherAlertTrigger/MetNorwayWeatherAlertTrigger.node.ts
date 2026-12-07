@@ -6,18 +6,30 @@
 
 import { NodeConnectionTypes } from 'n8n-workflow';
 import type {
+	IDataObject,
 	IHttpRequestOptions,
+	INode,
 	IN8nHttpFullResponse,
 	INodeExecutionData,
 	INodeType,
 	INodeTypeDescription,
 	IPollFunctions,
 } from 'n8n-workflow';
-import { alertCurrentPath, simplifyAlerts } from '../MetNorwayWeather/alerts';
+import { alertCurrentPath, alertExamplePath, alertsProduct, simplifyAlerts } from '../MetNorwayWeather/alerts';
+import { buildSource } from '../MetNorwayWeather/source';
 import { credentialType, getContact } from '../MetNorwayWeather/credential';
 import { statusError, unreadableResponseError } from '../MetNorwayWeather/errors';
-import { createMetRequester } from '../MetNorwayWeather/transport';
-import { alertMinimumMs } from '../MetNorwayWeather/store';
+import { createSpacedRequest } from '../MetNorwayWeather/transport';
+import {
+	alertMinimumMs,
+	entryFor,
+	normalisedUrl,
+	rawHeader,
+	revalidatedEntry,
+	storedEntries,
+	storeResponse,
+	type StoredResponse,
+} from '../MetNorwayWeather/store';
 
 // An id is forgotten once it has been absent from the feed for this long (R-TR-03).
 const forgetAfterMs = 7 * 24 * 60 * 60 * 1000;
@@ -27,6 +39,8 @@ const forgetAfterMs = 7 * 24 * 60 * 60 * 1000;
 interface TriggerStaticData {
 	lastRequestAt?: number;
 	seenAlerts?: Record<string, number>;
+	// The Last-Modified of the last feed answer, sent as If-Modified-Since (R-TR-05).
+	feedLastModified?: string;
 }
 
 function hasOwn(object: Record<string, unknown>, key: string): boolean {
@@ -188,6 +202,25 @@ export class MetNorwayWeatherAlertTrigger implements INodeType {
 	async poll(this: IPollFunctions): Promise<INodeExecutionData[][] | null> {
 		const staticData = this.getWorkflowStaticData('node') as TriggerStaticData;
 		const now = Date.now();
+		const node = this.getNode();
+		const text = (name: string, fallback = ''): string => {
+			const value = this.getNodeParameter(name, fallback);
+			return String(value === null || value === undefined ? fallback : value).trim();
+		};
+		const includeGeometry = this.getNodeParameter('includeGeometry', false) === true;
+		const send: Send = (options) =>
+			this.helpers.httpRequestWithAuthentication.call(
+				this,
+				credentialType,
+				options,
+			) as Promise<IN8nHttpFullResponse>;
+
+		// A manual run (the editor's test) shows one example alert as a sample. It does not move the
+		// request time or the stored ids of the feed (R-TR-07), and it follows the store rules (R-TR-08).
+		if (this.getMode() === 'manual') {
+			const sample = await manualSample(this, node, text('language', 'en'), send, staticData, now, includeGeometry);
+			return sample === undefined ? null : [this.helpers.returnJsonArray([sample])];
+		}
 
 		// At most one request in 10 minutes, counting failed requests too (R-TR-02). A clock that
 		// has gone back does not block polling.
@@ -198,32 +231,39 @@ export class MetNorwayWeatherAlertTrigger implements INodeType {
 			}
 		}
 
-		const node = this.getNode();
-		const text = (name: string, fallback = ''): string => {
-			const value = this.getNodeParameter(name, fallback);
-			return String(value === null || value === undefined ? fallback : value).trim();
-		};
 		const path = alertCurrentPath(node, text);
-		const includeGeometry = this.getNodeParameter('includeGeometry', false) === true;
 		const includeActive = this.getNodeParameter('includeAlertsActiveAtStart', false) === true;
 
 		const contact = await getContact(this);
-		const send = (options: IHttpRequestOptions): Promise<IN8nHttpFullResponse> =>
-			this.helpers.httpRequestWithAuthentication.call(
-				this,
-				credentialType,
-				options,
-			) as Promise<IN8nHttpFullResponse>;
-		const request = createMetRequester(send, contact);
+		const request = createSpacedRequest(send);
 
 		// Stored before the request, so that a failed request also starts the 10 minutes (R-TR-02).
 		staticData.lastRequestAt = now;
-		const response = await request(path);
+		// After an answer with a Last-Modified, the feed is asked again with that value (R-TR-05).
+		const ifModifiedSince = staticData.feedLastModified;
+		const response = await request(path, contact, ifModifiedSince);
+
+		// 304: the feed has not changed since the stored answer, so nothing is new. Its ids are still
+		// in force, so they count as seen now (docs/decisions/ROA-34.md).
+		if (response.statusCode === 304 && ifModifiedSince !== undefined) {
+			if (staticData.seenAlerts !== undefined) {
+				for (const id of Object.keys(staticData.seenAlerts)) {
+					staticData.seenAlerts[id] = now;
+				}
+			}
+			return null;
+		}
 		if (response.statusCode !== 200 && response.statusCode !== 203) {
 			throw statusError(node, response, { resource: 'Weather Alert' });
 		}
 		if (response.unreadable === true) {
 			throw unreadableResponseError(node);
+		}
+		const lastModified = rawHeader(response.headers, 'last-modified');
+		if (lastModified === null) {
+			delete staticData.feedLastModified;
+		} else {
+			staticData.feedLastModified = lastModified;
 		}
 
 		const alerts = simplifyAlerts(response.body, includeGeometry);
@@ -248,4 +288,84 @@ export class MetNorwayWeatherAlertTrigger implements INodeType {
 		}
 		return [this.helpers.returnJsonArray(emitted)];
 	}
+}
+
+// The request function of a poll: one request, with the optional If-Modified-Since value.
+type Send = (options: IHttpRequestOptions) => Promise<IN8nHttpFullResponse>;
+
+/**
+ * The first example alert of MET's example.json, as a sample item (R-TR-07). The answer is kept in
+ * the store of the node under its normalised URL, and a repeat before the next allowed time is
+ * answered from the store with no request (R-TR-08, R-CA-05). Gives undefined when there is no
+ * alert to show. The returned item has `sample` true and a `source` as Weather Alert items have.
+ */
+async function manualSample(
+	context: IPollFunctions,
+	node: INode,
+	language: string,
+	send: Send,
+	staticData: TriggerStaticData,
+	now: number,
+	includeGeometry: boolean,
+): Promise<IDataObject | undefined> {
+	const path = alertExamplePath(language);
+	const url = normalisedUrl(path);
+	const stored = storedEntries(staticData).find((entry) => entry.url === url);
+
+	let entry: StoredResponse;
+	let fromStore: boolean;
+	if (stored !== undefined && now < stored.nextAllowedAt) {
+		entry = stored;
+		fromStore = true;
+	} else {
+		const conditional =
+			stored !== undefined && stored.status !== 203 && stored.lastModified !== null
+				? stored.lastModified
+				: undefined;
+		const contact = await getContact(context);
+		const request = createSpacedRequest(send);
+		const response = await request(path, contact, conditional);
+		if (stored !== undefined && conditional !== undefined && response.statusCode === 304) {
+			entry = revalidatedEntry(stored, {
+				headers: response.headers,
+				receivedAt: response.receivedAt,
+				minimumMs: alertMinimumMs,
+			});
+			fromStore = true;
+		} else {
+			if (response.statusCode !== 200 && response.statusCode !== 203) {
+				throw statusError(node, response, { resource: 'Weather Alert' });
+			}
+			if (response.unreadable === true) {
+				throw unreadableResponseError(node);
+			}
+			entry = entryFor({
+				url,
+				body: response.body,
+				status: response.statusCode,
+				headers: response.headers,
+				receivedAt: response.receivedAt,
+				minimumMs: alertMinimumMs,
+			});
+			fromStore = false;
+		}
+		storeResponse(staticData as unknown as Record<string, unknown>, entry);
+	}
+
+	const alerts = entry.body === '' ? [] : simplifyAlerts(entry.body, includeGeometry);
+	const first = alerts[0];
+	if (first === undefined) {
+		return undefined;
+	}
+	return {
+		...first,
+		sample: true,
+		source: buildSource({
+			receivedAt: entry.fetchedAt,
+			headers: { expires: entry.expires, 'last-modified': entry.lastModified },
+			product: alertsProduct,
+			fromStore,
+			revalidatedAt: entry.revalidatedAt,
+		}) as IDataObject,
+	};
 }

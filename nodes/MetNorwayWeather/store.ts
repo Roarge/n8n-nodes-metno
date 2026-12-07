@@ -92,7 +92,7 @@ export function nextAllowedTime(options: {
 }
 
 // The value of a header, found without regard to case, as MET sent it. Null when it is absent.
-function rawHeader(headers: Record<string, unknown>, name: string): string | null {
+export function rawHeader(headers: Record<string, unknown>, name: string): string | null {
 	const key = Object.keys(headers).find((candidate) => candidate.toLowerCase() === name);
 	const value = key === undefined ? undefined : headers[key];
 	return typeof value === 'string' ? value : null;
