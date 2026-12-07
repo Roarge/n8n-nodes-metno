@@ -16,7 +16,7 @@ import type {
 	INodeType,
 	INodeTypeDescription,
 } from 'n8n-workflow';
-import { alertCurrentPath, alertsProduct, simplifyAlerts } from './alerts';
+import { alertCurrentPath, alertExamplePath, alertsProduct, simplifyAlerts } from './alerts';
 import { prepareAltitude } from './altitude';
 import {
 	airQualityAreaError,
@@ -68,7 +68,7 @@ const outputResources = [
 	'tide',
 	'weatherAlert',
 ];
-const outputOperations = ['get', 'getMany', 'sun', 'moon'];
+const outputOperations = ['get', 'getMany', 'getExamples', 'sun', 'moon'];
 
 // Successful statuses whose HTML answer is refused, not read as data (R-ER-08). 204 is included
 // because R-ER-08 names it.
@@ -495,6 +495,12 @@ export class MetNorwayWeather implements INodeType {
 						action: 'Get many current weather alerts',
 						description: 'Get the current weather alerts, with optional filters',
 					},
+					{
+						name: 'Get Examples',
+						value: 'getExamples',
+						action: 'Get example weather alerts',
+						description: 'Get MET Norway example alerts, marked as tests, to build and try workflows without real weather',
+					},
 				],
 				default: 'getMany',
 			},
@@ -784,7 +790,7 @@ export class MetNorwayWeather implements INodeType {
 				displayOptions: {
 					show: {
 						resource: ['weatherAlert'],
-						operation: ['getMany'],
+						operation: ['getMany', 'getExamples'],
 					},
 				},
 				options: [
@@ -985,9 +991,15 @@ export class MetNorwayWeather implements INodeType {
 				if (resource === 'weatherAlert') {
 					// Weather Alert takes its filters as query values (R-AL-01). Simplified output gives one
 					// item per alert, and an empty answer gives none (R-OUT-10).
-					path = alertPath(this, node, itemIndex);
+					// Get Examples asks MET for its example alerts with the Language only (R-AL-10). Its items
+					// have no geometry, as Include Geometry is not offered for it.
+					const alertOperation = String(this.getNodeParameter('operation', itemIndex, 'getMany'));
+					const examples = alertOperation === 'getExamples';
+					path = examples
+						? alertExamplePath(String(this.getNodeParameter('language', itemIndex, 'en')).trim())
+						: alertPath(this, node, itemIndex);
 					minimumMs = alertMinimumMs;
-					const includeGeometry = Boolean(this.getNodeParameter('includeGeometry', itemIndex, false));
+					const includeGeometry = !examples && Boolean(this.getNodeParameter('includeGeometry', itemIndex, false));
 					simplify = (body) => (body === '' ? [] : simplifyAlerts(body, includeGeometry));
 				} else if (resource === 'airQuality') {
 					// Air Quality takes a point with an area class, or a station alone, and an optional
