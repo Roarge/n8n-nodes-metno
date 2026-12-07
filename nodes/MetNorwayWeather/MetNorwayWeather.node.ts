@@ -17,6 +17,7 @@ import type {
 	INodeTypeDescription,
 } from 'n8n-workflow';
 import { alertQuery, alertsProduct, countyText, pointText, simplifyAlerts } from './alerts';
+import { capIdOf, simplifyCap } from './cap';
 import { prepareAltitude } from './altitude';
 import {
 	airQualityAreaError,
@@ -503,8 +504,29 @@ export class MetNorwayWeather implements INodeType {
 						action: 'Get many current weather alerts',
 						description: 'Get the current weather alerts, with optional filters',
 					},
+					{
+						name: 'Get',
+						value: 'get',
+						action: 'Get a weather alert as CAP',
+						description: 'Get one weather alert by its ID or CAP URL, with its CAP file',
+					},
 				],
 				default: 'getMany',
+			},
+			{
+				displayName: 'Alert ID or URL',
+				name: 'alertIdOrUrl',
+				type: 'string',
+				displayOptions: {
+					show: {
+						resource: ['weatherAlert'],
+						operation: ['get'],
+					},
+				},
+				default: '',
+				placeholder: 'e.g. 2.49.0.1.578.0.261203220000.0847_1_0',
+				description:
+					'The alert ID, or the CAP URL that Get Many gives as capUrl. Only its cap value is used. A CAP file never changes once issued, so a repeat for the same alert is answered from the node without a request.',
 			},
 			{
 				displayName: 'Detail',
@@ -757,7 +779,7 @@ export class MetNorwayWeather implements INodeType {
 				displayOptions: {
 					show: {
 						resource: ['weatherAlert'],
-						operation: ['getMany'],
+						operation: ['getMany', 'get'],
 					},
 				},
 				options: [
@@ -988,12 +1010,20 @@ export class MetNorwayWeather implements INodeType {
 			let simplify: (body: unknown) => IDataObject[];
 			// The least time between two requests for this URL, from its product (R-CA-03 to R-CA-05).
 			let minimumMs = 0;
+			// True for Weather Alert Get, whose CAP file is kept as long as the store has it (R-CA-10).
+			let capFile = false;
 			// The error raised by the checks of this item, if any. It is thrown after the try statement.
 			let failed: { error: unknown } | undefined;
 			// The values are read and checked before any request. A refused value gives an error item with
 			// Continue On Fail, as an answer that fails does (R-ER-11, ROA-71).
 			try {
-				if (resource === 'weatherAlert') {
+				if (resource === 'weatherAlert' && String(this.getNodeParameter('operation', itemIndex, 'getMany')) === 'get') {
+					// Get asks for one CAP file by its id, which a CAP URL gives as its cap value (R-AL-07).
+					const id = capIdOf(node, String(this.getNodeParameter('alertIdOrUrl', itemIndex, '')));
+					path = `/metalerts/2.0/current?${alertQuery([['cap', id]])}`;
+					simplify = (body) => [simplifyCap(body)];
+					capFile = true;
+				} else if (resource === 'weatherAlert') {
 					// Weather Alert takes its filters as query values (R-AL-01). Simplified output gives one
 					// item per alert, and an empty answer gives none (R-OUT-10).
 					path = alertPath(this, node, itemIndex);
@@ -1145,7 +1175,7 @@ export class MetNorwayWeather implements INodeType {
 			// The stored entry of this URL, if the node has one (R-CA-01). A repeat before its next allowed
 			// time is answered from the store, and no request is sent (R-CA-06).
 			const stored = storedEntries(this.getWorkflowStaticData('node')).find((entry) => entry.url === url);
-			if (stored !== undefined && Date.now() < stored.nextAllowedAt) {
+			if (stored !== undefined && (capFile || Date.now() < stored.nextAllowedAt)) {
 				returnData.push(...itemsOf(servedAnswer(stored, product)));
 				continue;
 			}
