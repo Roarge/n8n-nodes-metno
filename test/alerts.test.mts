@@ -136,3 +136,53 @@ describe('pointText', () => {
 		expect(() => pointText(node, latitude, longitude)).toThrow(/Latitude and Longitude must be given together/);
 	});
 });
+
+describe('simplifyAlerts awareness fields (R-AL-05)', () => {
+	it('splits awareness_level and awareness_type into five fields with numbers as numbers', () => {
+		const items = simplifyAlerts(recorded('ma-current-nofilter.json'), false) as Array<
+			Record<string, unknown>
+		>;
+		const orange = items.find((item) => item.id === '2.49.0.1.578.0.20261203085756.068');
+		expect(orange).toBeDefined();
+		expect(orange?.awarenessLevel).toBe(3);
+		expect(orange?.awarenessColour).toBe('orange');
+		expect(orange?.awarenessLevelName).toBe('Severe');
+		expect(orange?.awarenessTypeId).toBe(10);
+		expect(orange?.awarenessTypeName).toBe('rain');
+		expect(orange?.awareness_level).toBe('3; orange; Severe');
+		expect(orange?.awareness_type).toBe('10; rain');
+	});
+
+	it('keeps hyphens and capitals in type names as MET sent them', () => {
+		const items = simplifyAlerts(recorded('ma-example-en.json'), false) as Array<
+			Record<string, unknown>
+		>;
+		expect(items.map((item) => item.awarenessTypeName)).toStrictEqual([
+			'forest-fire',
+			'snow-ice',
+			'rain-flood',
+			'Thunderstorm',
+			'rain-flood',
+		]);
+	});
+
+	it('gives all five fields to every feature of a feed, and they rebuild the MET strings', () => {
+		const body = recorded('ma-current-nofilter-ims.json') as { features: Array<Record<string, any>> };
+		const items = simplifyAlerts(body, false) as Array<Record<string, any>>;
+		expect(items).toHaveLength(body.features.length);
+		items.forEach((item, index) => {
+			const feature = body.features[index]?.properties;
+			expect(item.awarenessLevel).not.toBeNull();
+			expect(item.awarenessColour).not.toBeNull();
+			expect(item.awarenessLevelName).not.toBeNull();
+			expect(item.awarenessTypeId).not.toBeNull();
+			expect(item.awarenessTypeName).not.toBeNull();
+			expect(
+				[String(item.awarenessLevel), item.awarenessColour, item.awarenessLevelName].join('; '),
+			).toBe(feature.awareness_level);
+			expect([String(item.awarenessTypeId), item.awarenessTypeName].join('; ')).toBe(
+				feature.awareness_type,
+			);
+		});
+	});
+});
