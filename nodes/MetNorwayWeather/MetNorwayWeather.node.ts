@@ -16,7 +16,7 @@ import type {
 	INodeType,
 	INodeTypeDescription,
 } from 'n8n-workflow';
-import { alertQuery, alertsProduct, countyText, pointText, simplifyAlerts } from './alerts';
+import { alertCurrentPath, alertsProduct, simplifyAlerts } from './alerts';
 import { prepareAltitude } from './altitude';
 import {
 	airQualityAreaError,
@@ -101,32 +101,7 @@ function alertPath(context: IExecuteFunctions, node: INode, itemIndex: number): 
 		return String(value === null || value === undefined ? fallback : value).trim();
 	};
 
-	const pairs: Array<[string, string]> = [['lang', text('language', 'en')]];
-	for (const [name, parameter] of [
-		['event', 'event'],
-		['incidentName', 'incidentName'],
-		['geographicDomain', 'geographicDomain'],
-	] as const) {
-		const value = text(parameter);
-		if (value !== '') {
-			pairs.push([name, value]);
-		}
-	}
-	const county = countyText(node, text('county'));
-	if (county !== '') {
-		pairs.push(['county', county]);
-	}
-	const point = pointText(node, text('latitude'), text('longitude'));
-	if (point !== undefined) {
-		const coordinates = prepareCoordinates(node, point.latitude, point.longitude);
-		pairs.push(['lat', coordinates.latitude], ['lon', coordinates.longitude]);
-	}
-	const colour = text('riskMatrixColor').toLowerCase();
-	if (colour !== '') {
-		pairs.push(['riskMatrixColor', colour]);
-	}
-
-	return `/metalerts/2.0/current.json?${alertQuery(pairs)}`;
+	return alertCurrentPath(node, text);
 }
 
 // The product named in the source of the items of each resource (R-OUT-04, ROA-69, ROA-70).
