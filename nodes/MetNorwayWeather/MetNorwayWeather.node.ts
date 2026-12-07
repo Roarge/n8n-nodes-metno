@@ -414,7 +414,7 @@ export class MetNorwayWeather implements INodeType {
 					{
 						name: 'Get',
 						value: 'get',
-						action: 'Get an ocean forecast for a location',
+						action: 'Get an ocean forecast for a point at sea',
 						description: 'Get the waves, sea temperature and currents for a point at sea',
 					},
 				],
@@ -433,18 +433,18 @@ export class MetNorwayWeather implements INodeType {
 				options: [
 					{
 						name: 'Get Sun Events',
-						value: 'sun',
+						value: 'getSunEvents',
 						action: 'Get sun events for a location and date',
 						description: 'Get the sunrise, sunset and solar noon and midnight',
 					},
 					{
 						name: 'Get Moon Events',
-						value: 'moon',
+						value: 'getMoonEvents',
 						action: 'Get moon events for a location and date',
 						description: 'Get the moonrise, moonset and high and low moon',
 					},
 				],
-				default: 'sun',
+				default: 'getSunEvents',
 			},
 			{
 				displayName: 'Operation',
@@ -499,12 +499,12 @@ export class MetNorwayWeather implements INodeType {
 				options: [
 					{
 						name: 'Get Many',
-						value: 'getMany',
+						value: 'getAll',
 						action: 'Get many current weather alerts',
 						description: 'Get the current weather alerts, with optional filters',
 					},
 				],
-				default: 'getMany',
+				default: 'getAll',
 			},
 			{
 				displayName: 'Detail',
@@ -617,7 +617,7 @@ export class MetNorwayWeather implements INodeType {
 				displayOptions: {
 					show: {
 						resource: ['airQuality', 'forecast', 'nowcast', 'oceanForecast', 'subseasonalForecast', 'sunAndMoon', 'textForecast', 'tide'],
-						operation: ['get', 'sun', 'moon'],
+						operation: ['get', 'getSunEvents', 'getMoonEvents'],
 					},
 				},
 				options: [
@@ -657,7 +657,7 @@ export class MetNorwayWeather implements INodeType {
 				displayOptions: {
 					show: {
 						resource: ['forecast', 'nowcast', 'oceanForecast', 'subseasonalForecast', 'sunAndMoon'],
-						operation: ['get', 'sun', 'moon'],
+						operation: ['get', 'getSunEvents', 'getMoonEvents'],
 					},
 				},
 				default: '',
@@ -672,7 +672,7 @@ export class MetNorwayWeather implements INodeType {
 				displayOptions: {
 					show: {
 						resource: ['forecast', 'nowcast', 'oceanForecast', 'subseasonalForecast', 'sunAndMoon'],
-						operation: ['get', 'sun', 'moon'],
+						operation: ['get', 'getSunEvents', 'getMoonEvents'],
 					},
 				},
 				default: '',
@@ -733,7 +733,7 @@ export class MetNorwayWeather implements INodeType {
 				displayOptions: {
 					show: {
 						resource: ['sunAndMoon'],
-						operation: ['sun', 'moon'],
+						operation: ['getSunEvents', 'getMoonEvents'],
 					},
 				},
 				default: '',
@@ -745,7 +745,7 @@ export class MetNorwayWeather implements INodeType {
 				displayOptions: {
 					show: {
 						resource: ['sunAndMoon'],
-						operation: ['sun', 'moon'],
+						operation: ['getSunEvents', 'getMoonEvents'],
 					},
 				},
 				default: '',
@@ -757,7 +757,7 @@ export class MetNorwayWeather implements INodeType {
 				displayOptions: {
 					show: {
 						resource: ['weatherAlert'],
-						operation: ['getMany'],
+						operation: ['getAll'],
 					},
 				},
 				options: [
@@ -783,7 +783,7 @@ export class MetNorwayWeather implements INodeType {
 				displayOptions: {
 					show: {
 						resource: ['weatherAlert'],
-						operation: ['getMany'],
+						operation: ['getAll'],
 					},
 				},
 				default: false,
@@ -797,7 +797,7 @@ export class MetNorwayWeather implements INodeType {
 				displayOptions: {
 					show: {
 						resource: ['weatherAlert'],
-						operation: ['getMany'],
+						operation: ['getAll'],
 					},
 				},
 				options: [
@@ -821,7 +821,7 @@ export class MetNorwayWeather implements INodeType {
 				displayOptions: {
 					show: {
 						resource: ['weatherAlert'],
-						operation: ['getMany'],
+						operation: ['getAll'],
 					},
 				},
 				default: '',
@@ -835,7 +835,7 @@ export class MetNorwayWeather implements INodeType {
 				displayOptions: {
 					show: {
 						resource: ['weatherAlert'],
-						operation: ['getMany'],
+						operation: ['getAll'],
 					},
 				},
 				default: '',
@@ -849,7 +849,7 @@ export class MetNorwayWeather implements INodeType {
 				displayOptions: {
 					show: {
 						resource: ['weatherAlert'],
-						operation: ['getMany'],
+						operation: ['getAll'],
 					},
 				},
 				options: [
@@ -877,7 +877,7 @@ export class MetNorwayWeather implements INodeType {
 				displayOptions: {
 					show: {
 						resource: ['weatherAlert'],
-						operation: ['getMany'],
+						operation: ['getAll'],
 					},
 				},
 				default: '',
@@ -892,7 +892,7 @@ export class MetNorwayWeather implements INodeType {
 				displayOptions: {
 					show: {
 						resource: ['weatherAlert'],
-						operation: ['getMany'],
+						operation: ['getAll'],
 					},
 				},
 				default: '',
@@ -907,7 +907,7 @@ export class MetNorwayWeather implements INodeType {
 				displayOptions: {
 					show: {
 						resource: ['weatherAlert'],
-						operation: ['getMany'],
+						operation: ['getAll'],
 					},
 				},
 				default: '',
@@ -922,7 +922,7 @@ export class MetNorwayWeather implements INodeType {
 				displayOptions: {
 					show: {
 						resource: ['weatherAlert'],
-						operation: ['getMany'],
+						operation: ['getAll'],
 					},
 				},
 				options: [
@@ -1026,7 +1026,10 @@ export class MetNorwayWeather implements INodeType {
 				} else if (resource === 'sunAndMoon') {
 					const coordinates = coordinatesOf();
 					// Date and Offset are checked before any request (R-SM-01, R-SM-02).
-					const operation = String(this.getNodeParameter('operation', itemIndex, 'sun')) as SunMoonOperation;
+					// The operation values are getSunEvents and getMoonEvents (R-UI-01); the request
+					// path and the simplifier use the MET product names sun and moon (R-SM-01).
+					const operationValue = String(this.getNodeParameter('operation', itemIndex, 'getSunEvents'));
+					const operation: SunMoonOperation = operationValue === 'getMoonEvents' ? 'moon' : 'sun';
 					const date = prepareDate(node, String(this.getNodeParameter('date', itemIndex, '')));
 					const offset = String(this.getNodeParameter('offset', itemIndex, ''));
 					let query = `lat=${coordinates.latitude}&lon=${coordinates.longitude}`;
