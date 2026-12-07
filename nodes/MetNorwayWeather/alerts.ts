@@ -106,11 +106,36 @@ export function simplifyAlerts(body: unknown, includeGeometry: boolean): IDataOb
 			item.capUrl = capUrl;
 		}
 
+		Object.assign(item, awarenessFields(feature.properties));
+
 		if (includeGeometry) {
 			item.geometry = feature.geometry as IDataObject[string];
 		}
 		return item;
 	});
+}
+
+/**
+ * The fields that split MET's awareness_level, such as `2; yellow; Moderate`, and awareness_type,
+ * such as `10; rain`, at `; ` (R-AL-05). Numbers are numbers and the text is kept as MET sent it.
+ * A value that does not split into the expected parts gives no fields.
+ */
+export function awarenessFields(properties: Record<string, unknown>): IDataObject {
+	const fields: IDataObject = {};
+	const level =
+		typeof properties.awareness_level === 'string' ? properties.awareness_level.split('; ') : [];
+	if (level.length === 3 && /^\d+$/.test(level[0] ?? '')) {
+		fields.awarenessLevel = Number(level[0]);
+		fields.awarenessColour = level[1];
+		fields.awarenessLevelName = level[2];
+	}
+	const type =
+		typeof properties.awareness_type === 'string' ? properties.awareness_type.split('; ') : [];
+	if (type.length === 2 && /^\d+$/.test(type[0] ?? '')) {
+		fields.awarenessTypeId = Number(type[0]);
+		fields.awarenessTypeName = type[1];
+	}
+	return fields;
 }
 
 // The uri of the first application/xml resource, which is the CAP file. Undefined when there is none.
