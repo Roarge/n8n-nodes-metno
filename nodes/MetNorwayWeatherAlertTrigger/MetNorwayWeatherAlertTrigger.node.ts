@@ -38,14 +38,35 @@ const forgetAfterMs = 7 * 24 * 60 * 60 * 1000;
 // the time each was last in it (R-TR-03, R-TR-04). Absent entries mean no poll of that URL has
 // stored anything yet. The feed answers are kept in the store under `responses` (R-TR-05, R-CA-01),
 // which is read and written by the store functions. Keys of versions before ROA-79 are dropped.
+// fullAnswerIdsByUrl holds, for each normalised feed URL, the ids of its last 200 or 203 answer, as
+// that answer lists them (ROA-81). A 304 moves the last-seen time of these ids only: the ids that
+// were already absent from that answer keep the time they were last present.
 interface TriggerStaticData {
 	lastRequestAt?: number;
 	seenByUrl?: Record<string, Record<string, number>>;
+	fullAnswerIdsByUrl?: Record<string, string[]>;
 	[key: string]: unknown;
 }
 
 function hasOwn(object: Record<string, unknown>, key: string): boolean {
 	return Object.prototype.hasOwnProperty.call(object, key);
+}
+
+// The ids an answer lists, as the keys of seenByUrl are made (`String(alert.id)`). Unlike
+// simplifyAlerts it does not throw, so a body with no list of alerts gives no ids (ROA-81).
+function listedIds(body: unknown): string[] {
+	if (body === null || typeof body !== 'object' || !Array.isArray((body as { features?: unknown }).features)) {
+		return [];
+	}
+	const features = (body as { features: unknown[] }).features;
+	const ids: string[] = [];
+	for (const feature of features) {
+		const properties = feature !== null && typeof feature === 'object' ? (feature as { properties?: unknown }).properties : undefined;
+		if (properties !== null && typeof properties === 'object' && !Array.isArray(properties)) {
+			ids.push(String((properties as { id?: unknown }).id));
+		}
+	}
+	return ids;
 }
 
 export class MetNorwayWeatherAlertTrigger implements INodeType {
@@ -261,8 +282,9 @@ export class MetNorwayWeatherAlertTrigger implements INodeType {
 		staticData.lastRequestAt = now;
 		const response = await request(path, contact, conditional, true);
 
-		// 304: the feed has not changed since the stored answer, so nothing is new. Its ids are still
-		// in force, so they count as seen now (docs/decisions/ROA-34.md).
+		// 304: the feed has not changed since the stored answer, so nothing is new. The ids that
+		// answer listed are still in force, so they count as seen now (docs/decisions/ROA-34.md). The
+		// other ids were absent from it, and keep the time they were last present (ROA-81).
 		if (response.statusCode === 304 && conditional !== undefined && stored !== undefined) {
 			storeResponse(
 				staticData,
@@ -273,9 +295,12 @@ export class MetNorwayWeatherAlertTrigger implements INodeType {
 				}),
 			);
 			const seenHere = staticData.seenByUrl?.[url];
+			const fullIds = staticData.fullAnswerIdsByUrl?.[url] ?? [];
 			if (seenHere !== undefined) {
-				for (const id of Object.keys(seenHere)) {
-					seenHere[id] = now;
+				for (const id of fullIds) {
+					if (hasOwn(seenHere, id)) {
+						seenHere[id] = now;
+					}
 				}
 			}
 			return null;
@@ -298,6 +323,10 @@ export class MetNorwayWeatherAlertTrigger implements INodeType {
 				minimumMs: alertMinimumMs,
 			}),
 		);
+
+		// This answer is now the feed's last full answer, even when its body has no list of alerts
+		// (ROA-81), so its ids are recorded before the body is read.
+		staticData.fullAnswerIdsByUrl = { ...staticData.fullAnswerIdsByUrl, [url]: listedIds(response.body) };
 
 		const alerts = simplifyAlerts(response.body, includeGeometry);
 
