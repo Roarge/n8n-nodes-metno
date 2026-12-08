@@ -1215,7 +1215,9 @@ export class MetNorwayWeather implements INodeType {
 				stored !== undefined && stored.status !== 203 && stored.lastModified !== null
 					? stored.lastModified
 					: undefined;
-			const response = await request(path, contact, conditional);
+			// Every answer but Tide's and Weather Alert Get's (CAP XML) is JSON, so its body is read as JSON (ROA-78).
+			const expectJson = resource !== 'tide' && !capRequest;
+			const response = await request(path, contact, conditional, expectJson);
 
 			// A redirect that was not followed, or an HTML page given as a success, is not MET's data
 			// (R-REQ-06, R-ER-08). A failing status with an HTML body is still a status error.
