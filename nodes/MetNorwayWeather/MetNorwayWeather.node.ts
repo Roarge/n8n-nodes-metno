@@ -1398,9 +1398,12 @@ export class MetNorwayWeather implements INodeType {
 
 			// The answer is recorded in the store of this node, under its normalised URL, before the
 			// items are made (R-CA-01, R-CA-11). Only an answer that has passed the checks above gets here.
-			// A CAP file is stored only as a 200 or 203 with a body, so an empty answer is never reused (R-CA-11).
+			// A 204 has no body and replaces nothing: the stored entry of its URL is left as it was, with its
+			// body, status and Last-Modified (R-CA-11, R-CA-07). A CAP file is stored only as a 200 or 203
+			// with a body, so an empty answer is never reused (R-CA-11).
 			const storable =
-				!capRequest || ((response.statusCode === 200 || response.statusCode === 203) && response.body !== '');
+				response.statusCode !== 204 &&
+				(!capRequest || ((response.statusCode === 200 || response.statusCode === 203) && response.body !== ''));
 			if (storable && !reused) {
 				storeResponse(
 					this.getWorkflowStaticData('node') as Record<string, unknown>,
