@@ -829,7 +829,7 @@ export class MetNorwayWeather implements INodeType {
 				displayOptions: {
 					show: {
 						resource: ['weatherAlert'],
-						operation: ['getAll'],
+						operation: ['getAll', 'getExamples'],
 					},
 				},
 				default: false,
@@ -1062,15 +1062,15 @@ export class MetNorwayWeather implements INodeType {
 				} else if (resource === 'weatherAlert') {
 					// Weather Alert takes its filters as query values (R-AL-01). Simplified output gives one
 					// item per alert, and an empty answer gives none (R-OUT-10).
-					// Get Examples asks MET for its example alerts with the Language only (R-AL-10). Its items
-					// have no geometry, as Include Geometry is not offered for it.
+					// Get Examples asks MET for its example alerts with the Language only (R-AL-10). Include
+					// Geometry is not part of that request, so it only changes the items built from the answer.
 					const alertOperation = String(this.getNodeParameter('operation', itemIndex, 'getAll'));
 					const examples = alertOperation === 'getExamples';
 					path = examples
 						? alertExamplePath(String(this.getNodeParameter('language', itemIndex, 'en')).trim())
 						: alertPath(this, node, itemIndex);
 					minimumMs = alertMinimumMs;
-					const includeGeometry = !examples && Boolean(this.getNodeParameter('includeGeometry', itemIndex, false));
+					const includeGeometry = Boolean(this.getNodeParameter('includeGeometry', itemIndex, false));
 					simplify = (body) => (body === '' ? [] : simplifyAlerts(body, includeGeometry));
 				} else if (resource === 'airQuality') {
 					// Air Quality takes a point with an area class, or a station alone, and an optional
