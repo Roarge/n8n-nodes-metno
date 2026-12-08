@@ -195,7 +195,7 @@ export class MetNorwayWeatherAlertTrigger implements INodeType {
 					},
 				],
 				default: '',
-				description: 'The colour of the alert in the risk matrix. Leave empty for every colour.',
+				description: 'The colour of the alert in the risk matrix. Choose Any for every colour.',
 			},
 			{
 				displayName: 'Include Geometry',
