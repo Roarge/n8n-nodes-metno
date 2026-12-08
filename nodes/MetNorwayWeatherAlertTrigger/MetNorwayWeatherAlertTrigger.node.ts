@@ -1,8 +1,8 @@
 // The MET Norway Weather Alert Trigger. It polls Weather Alert's current.json with the filters of
-// Get Many and emits the alerts whose id it has not seen (R-TR-01 to R-TR-04). Its static data
-// holds the time of its last request and the ids it has seen, with the time each was last in the
-// feed. It sends no request within 10 minutes of the last one (R-TR-02), and it forgets an id 7
-// days after it was last in the feed (R-TR-03).
+// Get Many and emits the alerts whose id it has not seen (R-TR-01 to R-TR-04). Each feed URL has its
+// own store entry and its own ids (R-TR-05), so a change of settings does not carry state across.
+// It sends no request within 10 minutes of the last one (R-TR-02), nor before the next allowed
+// time of the feed URL, and it forgets an id 7 days after it was last in its feed (R-TR-03).
 
 import { NodeConnectionTypes } from 'n8n-workflow';
 import type {
@@ -24,7 +24,6 @@ import {
 	alertMinimumMs,
 	entryFor,
 	normalisedUrl,
-	rawHeader,
 	revalidatedEntry,
 	storedEntries,
 	storeResponse,
@@ -34,13 +33,15 @@ import {
 // An id is forgotten once it has been absent from the feed for this long (R-TR-03).
 const forgetAfterMs = 7 * 24 * 60 * 60 * 1000;
 
-// The static data of the trigger: the time of its last request, and the ids it has seen, each with
-// the time it was last in the feed. Absent seenAlerts means no poll has stored anything yet.
+// The static data of the trigger. lastRequestAt is the time of its last request, one for the whole
+// trigger (R-TR-02). seenByUrl holds, for each normalised feed URL, the ids seen in that feed with
+// the time each was last in it (R-TR-03, R-TR-04). Absent entries mean no poll of that URL has
+// stored anything yet. The feed answers are kept in the store under `responses` (R-TR-05, R-CA-01),
+// which is read and written by the store functions. Keys of versions before ROA-79 are dropped.
 interface TriggerStaticData {
 	lastRequestAt?: number;
-	seenAlerts?: Record<string, number>;
-	// The Last-Modified of the last feed answer, sent as If-Modified-Since (R-TR-05).
-	feedLastModified?: string;
+	seenByUrl?: Record<string, Record<string, number>>;
+	[key: string]: unknown;
 }
 
 function hasOwn(object: Record<string, unknown>, key: string): boolean {
@@ -232,23 +233,49 @@ export class MetNorwayWeatherAlertTrigger implements INodeType {
 		}
 
 		const path = alertCurrentPath(node, text);
+		const url = normalisedUrl(path);
 		const includeActive = this.getNodeParameter('includeAlertsActiveAtStart', false) === true;
+
+		// Keys of the versions before ROA-79 held one Last-Modified and one set of ids for every feed
+		// URL. They are dropped, and the ids of each URL are stored again from its next poll.
+		delete staticData.feedLastModified;
+		delete staticData.seenAlerts;
+
+		// The feed URL's entry in the store (R-CA-01). Before its next allowed time the URL is not asked
+		// again, and nothing is sent (R-CA-03).
+		const stored = storedEntries(staticData).find((entry) => entry.url === url);
+		if (stored !== undefined && now < stored.nextAllowedAt) {
+			return null;
+		}
+		// After an answer with a Last-Modified the same URL is asked again with that value (R-CA-07).
+		// A URL stored with status 203 is asked without it (R-CA-09).
+		const conditional =
+			stored !== undefined && stored.status !== 203 && stored.lastModified !== null
+				? stored.lastModified
+				: undefined;
 
 		const contact = await getContact(this);
 		const request = createSpacedRequest(send);
 
 		// Stored before the request, so that a failed request also starts the 10 minutes (R-TR-02).
 		staticData.lastRequestAt = now;
-		// After an answer with a Last-Modified, the feed is asked again with that value (R-TR-05).
-		const ifModifiedSince = staticData.feedLastModified;
-		const response = await request(path, contact, ifModifiedSince);
+		const response = await request(path, contact, conditional);
 
 		// 304: the feed has not changed since the stored answer, so nothing is new. Its ids are still
 		// in force, so they count as seen now (docs/decisions/ROA-34.md).
-		if (response.statusCode === 304 && ifModifiedSince !== undefined) {
-			if (staticData.seenAlerts !== undefined) {
-				for (const id of Object.keys(staticData.seenAlerts)) {
-					staticData.seenAlerts[id] = now;
+		if (response.statusCode === 304 && conditional !== undefined && stored !== undefined) {
+			storeResponse(
+				staticData,
+				revalidatedEntry(stored, {
+					headers: response.headers,
+					receivedAt: response.receivedAt,
+					minimumMs: alertMinimumMs,
+				}),
+			);
+			const seenHere = staticData.seenByUrl?.[url];
+			if (seenHere !== undefined) {
+				for (const id of Object.keys(seenHere)) {
+					seenHere[id] = now;
 				}
 			}
 			return null;
@@ -259,18 +286,25 @@ export class MetNorwayWeatherAlertTrigger implements INodeType {
 		if (response.unreadable === true) {
 			throw unreadableResponseError(node);
 		}
-		const lastModified = rawHeader(response.headers, 'last-modified');
-		if (lastModified === null) {
-			delete staticData.feedLastModified;
-		} else {
-			staticData.feedLastModified = lastModified;
-		}
+		storeResponse(
+			staticData,
+			entryFor({
+				url,
+				body: response.body,
+				status: response.statusCode,
+				headers: response.headers,
+				receivedAt: response.receivedAt,
+				minimumMs: alertMinimumMs,
+			}),
+		);
 
 		const alerts = simplifyAlerts(response.body, includeGeometry);
 
-		// The first poll stores the ids it finds. Later polls emit those not stored (R-TR-03, R-TR-04).
-		const firstPoll = staticData.seenAlerts === undefined;
-		const seen = staticData.seenAlerts ?? {};
+		// The first poll of this URL stores the ids it finds. Later polls emit those not stored for
+		// this URL (R-TR-03, R-TR-04).
+		const byUrl = staticData.seenByUrl ?? {};
+		const firstPoll = byUrl[url] === undefined;
+		const seen = byUrl[url] ?? {};
 		for (const id of Object.keys(seen)) {
 			if (now - (seen[id] as number) >= forgetAfterMs) {
 				delete seen[id];
@@ -280,7 +314,8 @@ export class MetNorwayWeatherAlertTrigger implements INodeType {
 		for (const alert of alerts) {
 			seen[String(alert.id)] = now;
 		}
-		staticData.seenAlerts = seen;
+		byUrl[url] = seen;
+		staticData.seenByUrl = byUrl;
 
 		const emitted = firstPoll ? (includeActive ? alerts : []) : fresh;
 		if (emitted.length === 0) {
