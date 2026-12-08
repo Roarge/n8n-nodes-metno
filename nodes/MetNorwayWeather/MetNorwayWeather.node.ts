@@ -69,7 +69,7 @@ const outputResources = [
 	'tide',
 	'weatherAlert',
 ];
-const outputOperations = ['get', 'getMany', 'getExamples', 'sun', 'moon'];
+const outputOperations = ['get', 'getAll', 'getExamples', 'getSunEvents', 'getMoonEvents'];
 
 // Successful statuses whose HTML answer is refused, not read as data (R-ER-08). 204 is included
 // because R-ER-08 names it.
@@ -413,7 +413,7 @@ export class MetNorwayWeather implements INodeType {
 					{
 						name: 'Get',
 						value: 'get',
-						action: 'Get an ocean forecast for a location',
+						action: 'Get an ocean forecast for a point at sea',
 						description: 'Get the waves, sea temperature and currents for a point at sea',
 					},
 				],
@@ -432,18 +432,18 @@ export class MetNorwayWeather implements INodeType {
 				options: [
 					{
 						name: 'Get Sun Events',
-						value: 'sun',
+						value: 'getSunEvents',
 						action: 'Get sun events for a location and date',
 						description: 'Get the sunrise, sunset and solar noon and midnight',
 					},
 					{
 						name: 'Get Moon Events',
-						value: 'moon',
+						value: 'getMoonEvents',
 						action: 'Get moon events for a location and date',
 						description: 'Get the moonrise, moonset and high and low moon',
 					},
 				],
-				default: 'sun',
+				default: 'getSunEvents',
 			},
 			{
 				displayName: 'Operation',
@@ -498,7 +498,7 @@ export class MetNorwayWeather implements INodeType {
 				options: [
 					{
 						name: 'Get Many',
-						value: 'getMany',
+						value: 'getAll',
 						action: 'Get many current weather alerts',
 						description: 'Get the current weather alerts, with optional filters',
 					},
@@ -516,7 +516,7 @@ export class MetNorwayWeather implements INodeType {
 							'Get the full CAP file of one alert, by its ID or by the CAP URL that Get Many gives',
 					},
 				],
-				default: 'getMany',
+				default: 'getAll',
 			},
 			{
 				displayName: 'Alert ID or URL',
@@ -706,7 +706,7 @@ export class MetNorwayWeather implements INodeType {
 				displayOptions: {
 					show: {
 						resource: ['forecast', 'nowcast', 'oceanForecast', 'subseasonalForecast', 'sunAndMoon'],
-						operation: ['get', 'sun', 'moon'],
+						operation: ['get', 'getSunEvents', 'getMoonEvents'],
 					},
 				},
 				default: '',
@@ -721,7 +721,7 @@ export class MetNorwayWeather implements INodeType {
 				displayOptions: {
 					show: {
 						resource: ['forecast', 'nowcast', 'oceanForecast', 'subseasonalForecast', 'sunAndMoon'],
-						operation: ['get', 'sun', 'moon'],
+						operation: ['get', 'getSunEvents', 'getMoonEvents'],
 					},
 				},
 				default: '',
@@ -782,7 +782,7 @@ export class MetNorwayWeather implements INodeType {
 				displayOptions: {
 					show: {
 						resource: ['sunAndMoon'],
-						operation: ['sun', 'moon'],
+						operation: ['getSunEvents', 'getMoonEvents'],
 					},
 				},
 				default: '',
@@ -794,7 +794,7 @@ export class MetNorwayWeather implements INodeType {
 				displayOptions: {
 					show: {
 						resource: ['sunAndMoon'],
-						operation: ['sun', 'moon'],
+						operation: ['getSunEvents', 'getMoonEvents'],
 					},
 				},
 				default: '',
@@ -806,7 +806,7 @@ export class MetNorwayWeather implements INodeType {
 				displayOptions: {
 					show: {
 						resource: ['weatherAlert'],
-						operation: ['getMany'],
+						operation: ['getAll'],
 					},
 				},
 				default: false,
@@ -820,7 +820,7 @@ export class MetNorwayWeather implements INodeType {
 				displayOptions: {
 					show: {
 						resource: ['weatherAlert'],
-						operation: ['getMany', 'getExamples'],
+						operation: ['getAll', 'getExamples'],
 					},
 				},
 				options: [
@@ -844,7 +844,7 @@ export class MetNorwayWeather implements INodeType {
 				displayOptions: {
 					show: {
 						resource: ['weatherAlert'],
-						operation: ['getMany'],
+						operation: ['getAll'],
 					},
 				},
 				default: '',
@@ -858,7 +858,7 @@ export class MetNorwayWeather implements INodeType {
 				displayOptions: {
 					show: {
 						resource: ['weatherAlert'],
-						operation: ['getMany'],
+						operation: ['getAll'],
 					},
 				},
 				default: '',
@@ -872,7 +872,7 @@ export class MetNorwayWeather implements INodeType {
 				displayOptions: {
 					show: {
 						resource: ['weatherAlert'],
-						operation: ['getMany'],
+						operation: ['getAll'],
 					},
 				},
 				options: [
@@ -900,7 +900,7 @@ export class MetNorwayWeather implements INodeType {
 				displayOptions: {
 					show: {
 						resource: ['weatherAlert'],
-						operation: ['getMany'],
+						operation: ['getAll'],
 					},
 				},
 				default: '',
@@ -915,7 +915,7 @@ export class MetNorwayWeather implements INodeType {
 				displayOptions: {
 					show: {
 						resource: ['weatherAlert'],
-						operation: ['getMany'],
+						operation: ['getAll'],
 					},
 				},
 				default: '',
@@ -930,7 +930,7 @@ export class MetNorwayWeather implements INodeType {
 				displayOptions: {
 					show: {
 						resource: ['weatherAlert'],
-						operation: ['getMany'],
+						operation: ['getAll'],
 					},
 				},
 				default: '',
@@ -945,7 +945,7 @@ export class MetNorwayWeather implements INodeType {
 				displayOptions: {
 					show: {
 						resource: ['weatherAlert'],
-						operation: ['getMany'],
+						operation: ['getAll'],
 					},
 				},
 				options: [
@@ -1010,7 +1010,7 @@ export class MetNorwayWeather implements INodeType {
 				);
 
 			// The operation of Weather Alert, which decides whether the answer is a CAP file (R-AL-07).
-			const alertOperation = String(this.getNodeParameter('operation', itemIndex, 'getMany'));
+			const alertOperation = String(this.getNodeParameter('operation', itemIndex, 'getAll'));
 			const capRequest = resource === 'weatherAlert' && alertOperation === 'get';
 
 			let path = '';
@@ -1036,7 +1036,7 @@ export class MetNorwayWeather implements INodeType {
 					// item per alert, and an empty answer gives none (R-OUT-10).
 					// Get Examples asks MET for its example alerts with the Language only (R-AL-10). Its items
 					// have no geometry, as Include Geometry is not offered for it.
-					const alertOperation = String(this.getNodeParameter('operation', itemIndex, 'getMany'));
+					const alertOperation = String(this.getNodeParameter('operation', itemIndex, 'getAll'));
 					const examples = alertOperation === 'getExamples';
 					path = examples
 						? alertExamplePath(String(this.getNodeParameter('language', itemIndex, 'en')).trim())
@@ -1070,7 +1070,11 @@ export class MetNorwayWeather implements INodeType {
 				} else if (resource === 'sunAndMoon') {
 					const coordinates = coordinatesOf();
 					// Date and Offset are checked before any request (R-SM-01, R-SM-02).
-					const operation = String(this.getNodeParameter('operation', itemIndex, 'sun')) as SunMoonOperation;
+					// The operation values name the events (R-UI-01); the request path and items use sun or moon.
+					const operation: SunMoonOperation =
+						String(this.getNodeParameter('operation', itemIndex, 'getSunEvents')) === 'getMoonEvents'
+							? 'moon'
+							: 'sun';
 					const date = prepareDate(node, String(this.getNodeParameter('date', itemIndex, '')));
 					const offset = String(this.getNodeParameter('offset', itemIndex, ''));
 					let query = `lat=${coordinates.latitude}&lon=${coordinates.longitude}`;
