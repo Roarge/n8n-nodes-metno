@@ -5,7 +5,7 @@
 // Ocean Forecast has the operation Get, which asks Oceanforecast for a point (R-OC-01). The request
 // is sent through createSpacedRequest, after the Contact and the inputs have been checked.
 
-import { NodeApiError, NodeConnectionTypes, NodeOperationError } from 'n8n-workflow';
+import { NodeConnectionTypes, NodeOperationError } from 'n8n-workflow';
 import type {
 	IDataObject,
 	IExecuteFunctions,
@@ -40,7 +40,7 @@ import { simplifySubseasonal, subseasonalCoverage, subseasonalProduct } from './
 import { prepareHarbour, readTideTable, tidePath, tideProduct, unreadableError } from './tide';
 import { simplifyTextForecast, textForecastFile, textForecastProduct } from './textForecast';
 import { buildSource, creditSource, oceanItemSource, sunMoonItemSource, withStatusWarning } from './source';
-import { createSpacedRequest, type MetResponse } from './transport';
+import { createSpacedRequest, UnsupportedEncodingError, type MetResponse } from './transport';
 import {
 	allowedAtText,
 	alertMinimumMs,
@@ -1003,7 +1003,7 @@ export class MetNorwayWeather implements INodeType {
 		const items = this.getInputData();
 		const returnData: INodeExecutionData[] = [];
 		// Set by a 403 or 429: no further request is sent in this execution (R-ER-12).
-		let stopped: NodeApiError | undefined;
+		let stopped: Error | undefined;
 		// One requester for the whole execution, so the requests of all items share one spacing
 		// (R-REQ-04).
 		const send = (options: IHttpRequestOptions): Promise<IN8nHttpFullResponse> =>
@@ -1205,21 +1205,35 @@ export class MetNorwayWeather implements INodeType {
 					// A Sun or Moon item holds the derived timeUtc, so its source names it, and an Ocean
 					// Forecast item names the derived snapped (R-OUT-06).
 					// Under Selected Fields the derived fields named are only those the item still holds.
-					return simplify(answer.body).map((item) => {
-						const json = output === 'selectedFields' ? pickFields(item, names) : item;
-						const itemSource = withStatusWarning(
-							resource === 'sunAndMoon'
-								? sunMoonItemSource(answer.source, json)
-								: resource === 'oceanForecast'
-									? oceanItemSource(answer.source, json)
-									: answer.source,
-							answer.statusCode,
-						);
-						return {
-							json: { ...json, source: structuredClone(itemSource) },
-							pairedItem: { item: itemIndex },
-						};
-					});
+					// A valid JSON body that lacks what the simplifier reads fails the item, as any other
+					// failure does (R-ER-11, ROA-97). It gives one error item with Continue On Fail.
+					let failed: { error: unknown } | undefined;
+					try {
+						return simplify(answer.body).map((item) => {
+							const json = output === 'selectedFields' ? pickFields(item, names) : item;
+							const itemSource = withStatusWarning(
+								resource === 'sunAndMoon'
+									? sunMoonItemSource(answer.source, json)
+									: resource === 'oceanForecast'
+										? oceanItemSource(answer.source, json)
+										: answer.source,
+								answer.statusCode,
+							);
+							return {
+								json: { ...json, source: structuredClone(itemSource) },
+								pairedItem: { item: itemIndex },
+							};
+						});
+					} catch (error) {
+						failed = { error };
+					}
+					if (failed !== undefined) {
+						if (!this.continueOnFail()) {
+							throw failed.error;
+						}
+						return [errorItem(refusalOf(node, failed.error), itemIndex)];
+					}
+					return [];
 				}
 				return [
 					{
@@ -1290,7 +1304,29 @@ export class MetNorwayWeather implements INodeType {
 						: undefined;
 				// Every answer but Tide's and Weather Alert Get's (CAP XML) is JSON, so its body is read as JSON (ROA-78).
 				const expectJson = resource !== 'tide' && !capRequest;
-				response = await request(path, contact, conditional, expectJson);
+				// A body with an unsupported Content-Encoding is an answer with a status, so it gets the
+				// status handling below, as any answer does (ROA-97). A network failure is not one.
+				let fetched: { response: MetResponse } | { failure: unknown };
+				try {
+					fetched = { response: await request(path, contact, conditional, expectJson) };
+				} catch (error) {
+					fetched =
+						error instanceof UnsupportedEncodingError
+							? {
+									response: {
+										statusCode: error.statusCode,
+										headers: error.headers,
+										body: '',
+										receivedAt: error.receivedAt,
+										undecodable: error,
+									},
+								}
+							: { failure: error };
+				}
+				if ('failure' in fetched) {
+					throw fetched.failure;
+				}
+				response = fetched.response;
 				// The answer is kept for the items of this execution that share the URL, whatever its status (R-CA-14).
 				answers.set(url, response);
 				// MET's overload signals: a 429 pauses every request of the node (R-ER-13), and a 502, 503 or
@@ -1305,6 +1341,20 @@ export class MetNorwayWeather implements INodeType {
 						status: response.statusCode,
 					});
 				}
+			}
+
+			// A body with an unsupported Content-Encoding fails the item before its status is read, as it
+			// did before (ROA-97). A status that stops the requests stops them here too (R-ER-12).
+			if (response.undecodable !== undefined) {
+				const error = response.undecodable;
+				if (stopsRequests(response.statusCode)) {
+					stopped = error;
+				}
+				if (!this.continueOnFail()) {
+					throw error;
+				}
+				returnData.push(errorItem(error, itemIndex));
+				continue;
 			}
 
 			// A redirect that was not followed, or an HTML page given as a success, is not MET's data

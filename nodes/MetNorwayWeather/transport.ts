@@ -19,6 +19,23 @@ const redirectStatuses = [301, 302, 303, 307, 308];
 // Most redirects followed for one request (R-REQ-06). A fourth redirect is refused.
 const maxRedirects = 3;
 
+/**
+ * Raised for an answer whose body has a Content-Encoding the node does not read (ROA-97). It keeps
+ * the status, the headers and the time of the answer, so that the node can apply the answer's
+ * status to it. Other callers, such as the alert trigger, see it as a plain failure.
+ */
+export class UnsupportedEncodingError extends Error {
+	constructor(
+		readonly encoding: string,
+		readonly statusCode: number,
+		readonly headers: Record<string, unknown>,
+		readonly receivedAt: number,
+	) {
+		super(`The answer from MET Norway uses an unsupported Content-Encoding: ${encoding}`);
+		this.name = 'UnsupportedEncodingError';
+	}
+}
+
 /** What a request gives back: the status, the headers and the body as read. */
 export interface MetResponse {
 	statusCode: number;
@@ -32,6 +49,11 @@ export interface MetResponse {
 	html?: boolean;
 	/** True when the body is non-empty JSON that does not parse (R-ER-09). */
 	unreadable?: boolean;
+	/**
+	 * Set by the node, not by the transport, for an answer whose body has an unsupported
+	 * Content-Encoding: the error the answer gives, with the answer's status (ROA-97).
+	 */
+	undecodable?: UnsupportedEncodingError;
 }
 
 type Send = (options: IHttpRequestOptions) => Promise<IN8nHttpFullResponse>;
@@ -174,7 +196,11 @@ async function sendOnce(
 
 	const headers = response.headers as Record<string, unknown>;
 	const contentType = headerValue(headers, 'content-type');
-	const decoded = await decode(toBuffer(response.body), headerValue(headers, 'content-encoding'));
+	const decoded = await decode(toBuffer(response.body), headerValue(headers, 'content-encoding'), {
+		statusCode: response.statusCode,
+		headers,
+		receivedAt,
+	});
 	// A body that cannot be decoded is unreadable, as one that is not JSON is (R-ER-09). The node
 	// gives the unreadable answer for it, with or without Continue On Fail.
 	if (decoded === undefined) {
@@ -238,7 +264,11 @@ function headerValue(headers: Record<string, unknown>, name: string): string {
 // Undoes the Content-Encoding that MET applied. An unencoded body is returned as it is. The web
 // DecompressionStream does the work, so the node needs no import of a module that n8n Cloud refuses.
 // Gives undefined when the body is not a stream in the format its encoding names (R-ER-09).
-async function decode(bytes: Buffer, encoding: string): Promise<Buffer | undefined> {
+async function decode(
+	bytes: Buffer,
+	encoding: string,
+	reply: { statusCode: number; headers: Record<string, unknown>; receivedAt: number },
+): Promise<Buffer | undefined> {
 	// An empty body has nothing to decode, whatever its Content-Encoding says (R-REQ-02). MET sends
 	// one with a 304 and gzip encoding, and the decoder would fail on it.
 	if (bytes.length === 0) {
@@ -255,7 +285,7 @@ async function decode(bytes: Buffer, encoding: string): Promise<Buffer | undefin
 			// Most servers send the zlib format; some send the raw deflate stream.
 			return (await inflate(bytes, 'deflate')) ?? (await inflate(bytes, 'deflate-raw'));
 		default:
-			throw new Error(`The answer from MET Norway uses an unsupported Content-Encoding: ${encoding}`);
+			throw new UnsupportedEncodingError(encoding, reply.statusCode, reply.headers, reply.receivedAt);
 	}
 }
 
