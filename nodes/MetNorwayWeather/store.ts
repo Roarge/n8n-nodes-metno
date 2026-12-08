@@ -174,7 +174,7 @@ export function revalidatedEntry(
 	const expires = rawHeader(options.headers, 'expires');
 	const date = rawHeader(options.headers, 'date');
 	return {
-		...entry,
+		...completeEntry(entry),
 		expires,
 		date,
 		receivedAt: options.receivedAt,
@@ -185,6 +185,8 @@ export function revalidatedEntry(
 			date,
 			minimumMs: options.minimumMs,
 		}),
+		// The body is served from the store now, so it counts as used at this 304 (R-CA-12, ROA-28).
+		usedAt: options.receivedAt,
 	};
 }
 
@@ -201,19 +203,42 @@ function isCapEntry(entry: StoredResponse): boolean {
 	return entry.url.includes('/metalerts/') && entry.url.includes('cap=');
 }
 
+// Fills in the fields that entries stored before ROA-28 do not have: bodyBytes is measured as
+// bodySize measures a new body, and usedAt counts as the time of receipt. Other fields are kept.
+// The argument is not changed; a copy is returned.
+function completeEntry(entry: StoredResponse): StoredResponse {
+	return {
+		...entry,
+		bodyBytes: typeof entry.bodyBytes === 'number' ? entry.bodyBytes : bodySize(entry.body),
+		usedAt: typeof entry.usedAt === 'number' ? entry.usedAt : entry.receivedAt,
+	};
+}
+
+// Whether an entry holds a body that is kept.
+function holdsBody(entry: StoredResponse): boolean {
+	return entry.body !== null && entry.body !== undefined;
+}
+
 // Keeps the store within its limits (R-CA-12, R-CA-13). A body over 512 kB is dropped. While more
 // than 20 bodies, or more than 1,000,000 bytes of bodies, are kept, the least recently used body
-// goes, with the CAP files last. Timing without a body stays, and while more than 200 URLs have
-// timing, the URL received longest ago goes with its timing.
+// goes, with the CAP files last. While more than 200 URLs have timing, the entries without a body
+// go first, the one received longest ago first; an entry with a body goes only when no entry
+// without one is left, in the order of R-CA-12 (ROA-85).
 function enforceLimits(responses: Record<string, StoredResponse>): void {
+	for (const url of Object.keys(responses)) {
+		const current = responses[url];
+		if (current !== undefined) {
+			responses[url] = completeEntry(current);
+		}
+	}
 	const entries = Object.values(responses);
 	for (const entry of entries) {
-		if (entry.body !== null && entry.bodyBytes > maxBodyBytes) {
+		if (holdsBody(entry) && entry.bodyBytes > maxBodyBytes) {
 			entry.body = null;
 			entry.bodyBytes = 0;
 		}
 	}
-	let held = entries.filter((entry) => entry.body !== null);
+	let held = entries.filter(holdsBody);
 	let total = held.reduce((sum, entry) => sum + entry.bodyBytes, 0);
 	while (held.length > maxBodies || total > maxTotalBodyBytes) {
 		let victim: StoredResponse | undefined;
@@ -232,9 +257,14 @@ function enforceLimits(responses: Record<string, StoredResponse>): void {
 	}
 	const urls = Object.keys(responses);
 	if (urls.length > maxTimings) {
-		const oldest = [...urls]
-			.sort((first, second) => (responses[first]?.receivedAt ?? 0) - (responses[second]?.receivedAt ?? 0))
-			.slice(0, urls.length - maxTimings);
+		const at = (url: string): StoredResponse => responses[url] as StoredResponse;
+		const withoutBody = urls
+			.filter((url) => !holdsBody(at(url)))
+			.sort((first, second) => at(first).receivedAt - at(second).receivedAt);
+		const withBody = urls
+			.filter((url) => holdsBody(at(url)))
+			.sort((first, second) => (isBefore(at(first), at(second)) ? -1 : isBefore(at(second), at(first)) ? 1 : 0));
+		const oldest = [...withoutBody, ...withBody].slice(0, urls.length - maxTimings);
 		for (const url of oldest) {
 			delete responses[url];
 		}
