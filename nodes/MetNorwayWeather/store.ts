@@ -1,7 +1,8 @@
 // The store of MET's last answers, kept in the workflow static data of each node (R-CA-01 to
-// R-CA-05, R-CA-11). One entry per normalised request URL holds the body, status, headers and
-// timing of the last 200 or 203 answer, and the time before which the node must not ask again.
-// Everything kept is a JSON value, so the static data survives a save and a load unchanged.
+// R-CA-05, R-CA-11 to R-CA-14, R-ER-13, R-ER-14). One entry per normalised request URL holds the
+// timing of the last 200 or 203 answer, and its body while the body is kept, and the time before
+// which the node must not ask again. Everything kept is a JSON value, so the static data survives
+// a save and a load unchanged.
 
 import { metBase } from './transport';
 import { httpDateToIso } from './source';
@@ -19,12 +20,27 @@ export const alertMinimumMs = 10 * minuteMs;
 export const nordicForecastMinimumMs = 30 * minuteMs;
 export const otherForecastMinimumMs = 180 * minuteMs;
 
+// The pause of every request after a 429 (R-ER-13), and the hold of one URL after a 502, 503 or
+// 504 (R-ER-14), which is at least a minute.
+export const pauseMs = 10 * minuteMs;
+export const holdMs = minuteMs;
+
 // Key of the store inside the static data of a node. Its value maps each normalised URL to its entry.
 const storeKey = 'responses';
+// Key of the time until which every request of the node is paused (R-ER-13).
+const pauseKey = 'pausedUntil';
 
-/** The fields of one stored entry (see docs/decisions/ROA-25.md). */
+// Limits of the store (R-CA-12, R-CA-13). A body over 512 kB is not kept, at most 20 bodies and
+// 1,000,000 bytes of bodies are kept, and the timing of at most 200 URLs. The sizes are decimal.
+const maxBodyBytes = 512_000;
+const maxBodies = 20;
+const maxTotalBodyBytes = 1_000_000;
+const maxTimings = 200;
+
+/** The fields of one stored entry (see docs/decisions/ROA-25.md and docs/decisions/ROA-28.md). */
 export interface StoredResponse {
 	url: string;
+	/** MET's body, or null when the body is not kept (ROA-28), so that only the timing remains. */
 	body: unknown;
 	status: number;
 	/** The raw Last-Modified header, exactly as received, or null when MET sent none. */
@@ -41,6 +57,10 @@ export interface StoredResponse {
 	revalidatedAt: number | null;
 	/** The time before which the URL is not asked for again, in milliseconds since 1970. */
 	nextAllowedAt: number;
+	/** The time the body was last received or served, in milliseconds since 1970 (ROA-28). */
+	usedAt: number;
+	/** The size of the body in bytes, or zero when there is none (ROA-28). */
+	bodyBytes: number;
 }
 
 /**
@@ -98,6 +118,14 @@ export function rawHeader(headers: Record<string, unknown>, name: string): strin
 	return typeof value === 'string' ? value : null;
 }
 
+// The size of a body as it is kept: its JSON text, or the text itself when it is a string.
+export function bodySize(body: unknown): number {
+	if (body === null || body === undefined) {
+		return 0;
+	}
+	return Buffer.byteLength(typeof body === 'string' ? body : JSON.stringify(body), 'utf8');
+}
+
 /**
  * The entry for an answer that replaces the stored one (R-CA-11): the body and status as received,
  * the Last-Modified, Expires and Date headers exactly as received, and the times (R-CA-03).
@@ -128,6 +156,8 @@ export function entryFor(options: {
 			date,
 			minimumMs: options.minimumMs,
 		}),
+		usedAt: options.receivedAt,
+		bodyBytes: bodySize(options.body),
 	};
 }
 
@@ -158,15 +188,142 @@ export function revalidatedEntry(
 	};
 }
 
-/** Records an entry in the static data of a node, replacing the one with the same URL (R-CA-11). */
-export function storeResponse(staticData: Record<string, unknown>, entry: StoredResponse): void {
+// The map of entries inside the static data, or an empty one when there is none.
+function responsesOf(staticData: Record<string, unknown>): Record<string, StoredResponse> {
 	const current = staticData[storeKey];
-	const responses: Record<string, unknown> =
-		current !== null && typeof current === 'object' && !Array.isArray(current)
-			? (current as Record<string, unknown>)
-			: {};
+	return current !== null && typeof current === 'object' && !Array.isArray(current)
+		? (current as Record<string, StoredResponse>)
+		: {};
+}
+
+// Whether an entry is a CAP file, which is removed last (R-CA-12).
+function isCapEntry(entry: StoredResponse): boolean {
+	return entry.url.includes('/metalerts/') && entry.url.includes('cap=');
+}
+
+// Keeps the store within its limits (R-CA-12, R-CA-13). A body over 512 kB is dropped. While more
+// than 20 bodies, or more than 1,000,000 bytes of bodies, are kept, the least recently used body
+// goes, with the CAP files last. Timing without a body stays, and while more than 200 URLs have
+// timing, the URL received longest ago goes with its timing.
+function enforceLimits(responses: Record<string, StoredResponse>): void {
+	const entries = Object.values(responses);
+	for (const entry of entries) {
+		if (entry.body !== null && entry.bodyBytes > maxBodyBytes) {
+			entry.body = null;
+			entry.bodyBytes = 0;
+		}
+	}
+	let held = entries.filter((entry) => entry.body !== null);
+	let total = held.reduce((sum, entry) => sum + entry.bodyBytes, 0);
+	while (held.length > maxBodies || total > maxTotalBodyBytes) {
+		let victim: StoredResponse | undefined;
+		for (const entry of held) {
+			if (victim === undefined || isBefore(entry, victim)) {
+				victim = entry;
+			}
+		}
+		if (victim === undefined) {
+			break;
+		}
+		total -= victim.bodyBytes;
+		victim.body = null;
+		victim.bodyBytes = 0;
+		held = held.filter((entry) => entry !== victim);
+	}
+	const urls = Object.keys(responses);
+	if (urls.length > maxTimings) {
+		const oldest = [...urls]
+			.sort((first, second) => (responses[first]?.receivedAt ?? 0) - (responses[second]?.receivedAt ?? 0))
+			.slice(0, urls.length - maxTimings);
+		for (const url of oldest) {
+			delete responses[url];
+		}
+	}
+}
+
+// Whether `first` is removed before `second`: a body that is not a CAP file goes first, then the
+// one used longest ago.
+function isBefore(first: StoredResponse, second: StoredResponse): boolean {
+	const firstCap = isCapEntry(first) ? 1 : 0;
+	const secondCap = isCapEntry(second) ? 1 : 0;
+	return firstCap !== secondCap ? firstCap < secondCap : first.usedAt < second.usedAt;
+}
+
+/** Records an entry in the static data of a node, replacing the one with the same URL (R-CA-11), within the limits (R-CA-12, R-CA-13). */
+export function storeResponse(staticData: Record<string, unknown>, entry: StoredResponse): void {
+	const responses = responsesOf(staticData);
 	responses[entry.url] = structuredClone(entry);
+	enforceLimits(responses);
 	staticData[storeKey] = responses;
+}
+
+/**
+ * Holds back a URL after a 502, 503 or 504 (R-ER-14): its next allowed time becomes `until` when
+ * that is later. A URL with no entry gets one with no body, which keeps the timing.
+ */
+export function holdUrl(
+	staticData: Record<string, unknown>,
+	url: string,
+	options: { until: number; now: number; status: number },
+): void {
+	const responses = responsesOf(staticData);
+	const current = responses[url];
+	if (current !== undefined) {
+		current.nextAllowedAt = Math.max(current.nextAllowedAt, options.until);
+	} else {
+		responses[url] = {
+			url,
+			body: null,
+			status: options.status,
+			lastModified: null,
+			expires: null,
+			date: null,
+			fetchedAt: options.now,
+			receivedAt: options.now,
+			revalidatedAt: null,
+			nextAllowedAt: options.until,
+			usedAt: options.now,
+			bodyBytes: 0,
+		};
+	}
+	enforceLimits(responses);
+	staticData[storeKey] = responses;
+}
+
+/** Marks the stored body of a URL as used at `now`, so that it is removed after the others (R-CA-12). */
+export function touchStored(staticData: Record<string, unknown>, url: string, now: number): void {
+	const entry = responsesOf(staticData)[url];
+	if (entry !== undefined) {
+		entry.usedAt = now;
+	}
+}
+
+/** Pauses every request of the node until `until`, in milliseconds since 1970 (R-ER-13). */
+export function pauseRequests(staticData: Record<string, unknown>, until: number): void {
+	staticData[pauseKey] = until;
+}
+
+/** The time until which the node is paused, or undefined when no pause was set (R-ER-13). */
+export function pausedUntil(staticData: Record<string, unknown>): number | undefined {
+	const value = staticData[pauseKey];
+	return typeof value === 'number' ? value : undefined;
+}
+
+/**
+ * A time in milliseconds since 1970 as the messages give it, `YYYY-MM-DDTHH:MM:SSZ`, rounded up to
+ * the next whole second so that a retry at the time named is not refused again (R-ER-13, R-ER-14).
+ */
+export function allowedAtText(ms: number): string {
+	return `${new Date(Math.ceil(ms / 1000) * 1000).toISOString().slice(0, 19)}Z`;
+}
+
+/** The entry of one normalised URL as a copy, or undefined when the store has none (R-CA-01). */
+export function storedEntry(staticData: unknown, url: string): StoredResponse | undefined {
+	if (staticData === null || typeof staticData !== 'object') {
+		return undefined;
+	}
+	const entry = responsesOf(staticData as Record<string, unknown>)[url];
+	return entry === undefined ? undefined : structuredClone(entry);
 }
 
 /**
@@ -177,11 +334,7 @@ export function storedEntries(staticData: unknown): StoredResponse[] {
 	if (staticData === null || typeof staticData !== 'object') {
 		return [];
 	}
-	const responses = (staticData as Record<string, unknown>)[storeKey];
-	if (responses === null || typeof responses !== 'object' || Array.isArray(responses)) {
-		return [];
-	}
-	return Object.values(responses as Record<string, StoredResponse>).map((entry) =>
+	return Object.values(responsesOf(staticData as Record<string, unknown>)).map((entry) =>
 		structuredClone(entry),
 	);
 }
