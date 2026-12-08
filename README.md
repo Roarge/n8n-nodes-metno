@@ -27,18 +27,27 @@ A non-personal address is preferred, such as a team mailbox, a project website o
 
 **What the node refuses.** The node stops before sending any request, and tells you which field to fix, when the Contact:
 
-- is longer than 200 characters, or has control characters, such as a line break.
-- has an email address or web address whose host has no dot, such as `ops@localdomain`. The host must contain a dot.
-- is one of MET's own example contacts (`acmeweathersite.com`, `support@acmeweathersite.com` or `github.com/acmeweatherapp`).
-- contains `MyTestApp` or `mozilla` anywhere, in any letter case.
-- is one of the generic client names MET bans, `okhttp`, `dalvik`, `fhttp` or `java`, on its own or followed by `/`.
+- is longer than 200 characters, or has control characters, such as a line break,
+- is empty once the spaces around it are removed,
+- has no `http://` or `https://`, holds an @ and so is read as an email address, and has more than one @,
+- is an email address with nothing before the @, such as `@team.org`,
+- has no host, such as `ops@` or `https://`,
+- has an email address or web address whose host has no dot, such as `ops@localdomain`, since the host must contain a dot,
+- has an email address whose host, everything after the @, has white space or one of the characters `/`, `\`, `?`, `#`, `@`, `:`, `[` and `]`, such as `ops@team.org/contact`,
+- has a web address whose host has white space, a `\`, a `:` that is not followed by a port, a `[` or a `]`,
+- has a host that begins with a dot or has two dots in a row, such as `ops@team..org`,
+- is one of MET's own example contacts (`acmeweathersite.com`, `support@acmeweathersite.com` or `github.com/acmeweatherapp`),
+- contains `MyTestApp` or `mozilla` anywhere,
+- is one of the generic client names MET bans, `okhttp`, `dalvik`, `fhttp` or `java`, on its own or followed by `/`,
 - has a reserved host, such as `example.com` (and `example.net`, `example.org`, and their subdomains), `localhost`, or a name ending in `.example`, `.test`, `.invalid` or `.localhost`.
+
+With no credential selected, the node stops in the same way. MET's example contacts and the generic client names are refused in any letter case, and so are `MyTestApp` and `mozilla`. One dot at the end of a host is dropped before these checks, so `ops@team.org.` is accepted. Each refusal stops the node with the input error `The Contact in the MET Norway Weather API credential cannot be used`, and the node tells you which field to fix with this description:
 
 Enter an email address or a web address where MET Norway can reach whoever runs this n8n instance.
 
 ## Terms of service
 
-MET Norway's terms of service apply to every use of the node, and you must read and accept them before you use it, as the terms themselves say. Read them at [api.met.no/doc/TermsOfService](https://api.met.no/doc/TermsOfService). The terms say:
+MET Norway's terms of service apply to every use of the node. They must be read, understood and accepted by a human in authority before the node is used. Read them at [api.met.no/doc/TermsOfService](https://api.met.no/doc/TermsOfService). The terms say:
 
 > The Terms of Service constitute a legally binding agreement which must be read, understood and accepted by a human in authority before using our service.
 
@@ -82,7 +91,7 @@ The Nordic area is approximated by two boxes, see the known limits below.
 - **Two nodes asking for the same data each send their own request.** The store belongs to one workflow node.
 - **It is not yet confirmed whether manual runs save static data.** If only production executions save it, a manual run may start with an empty store and ask MET again.
 - **The Nordic area is approximated by two boxes.** MET publishes the Nordic region only as a map. The boxes give the 3-hour interval to the southernmost part of Denmark, the Faroe Islands, Iceland and Svalbard, which MET counts as Nordic, and the 30-minute interval to part of Russian Karelia.
-- **MET does not state how its limit of 20 requests a second applies to a package shared by many installations.** The node sends the requests of one execution one at a time, at least 200 ms apart. Executions of the node that run at the same time each keep their own spacing, so their requests are not spaced from each other. Other installations of the package can still add up.
+- **MET does not state how its limit of 20 requests a second applies to a package shared by many installations.** A node sends the requests of one run one at a time, at least 200 ms apart. Within one execution, two MET Norway Weather nodes each keep their own spacing, and so does each run of a node that runs several times, such as a node inside a loop, so nothing holds the requests of one run 200 ms from those of another. Executions of the node that run at the same time each keep their own spacing, so their requests are not spaced from each other. Other installations of the package can still add up.
 
 ### Empty results and stored data
 
