@@ -5,6 +5,7 @@
 // from the top level of the answer, from when.interval and from the application/xml resource.
 
 import { NodeOperationError, type IDataObject, type INode } from 'n8n-workflow';
+import { prepareCoordinates } from './coordinates';
 
 /** The product of Weather Alert Get Many, as R-OUT-04 names it in source (by path and version). */
 export const alertsProduct = 'metalerts/2.0';
@@ -58,6 +59,48 @@ export function pointText(
 		);
 	}
 	return { latitude, longitude };
+}
+
+/**
+ * The path of Weather Alert Get Many and of the alert trigger (R-AL-01, R-AL-04). The query holds
+ * the language and each filter that is set, in the order of this function. `text` reads a
+ * parameter as trimmed text, with the fallback when it is empty or null.
+ */
+export function alertCurrentPath(node: INode, text: (name: string, fallback?: string) => string): string {
+	const pairs: Array<[string, string]> = [['lang', text('language', 'en')]];
+	for (const [name, parameter] of [
+		['event', 'event'],
+		['incidentName', 'incidentName'],
+		['geographicDomain', 'geographicDomain'],
+	] as const) {
+		const value = text(parameter);
+		if (value !== '') {
+			pairs.push([name, value]);
+		}
+	}
+	const county = countyText(node, text('county'));
+	if (county !== '') {
+		pairs.push(['county', county]);
+	}
+	const point = pointText(node, text('latitude'), text('longitude'));
+	if (point !== undefined) {
+		const coordinates = prepareCoordinates(node, point.latitude, point.longitude);
+		pairs.push(['lat', coordinates.latitude], ['lon', coordinates.longitude]);
+	}
+	const colour = text('riskMatrixColor').toLowerCase();
+	if (colour !== '') {
+		pairs.push(['riskMatrixColor', colour]);
+	}
+
+	return `/metalerts/2.0/current.json?${alertQuery(pairs)}`;
+}
+
+/**
+ * The path of Weather Alert Get Examples and of the trigger's manual sample (R-AL-10). Only the
+ * language is sent: no filter is part of MET's example request.
+ */
+export function alertExamplePath(language: string): string {
+	return `/metalerts/2.0/example.json?${alertQuery([['lang', language]])}`;
 }
 
 /**

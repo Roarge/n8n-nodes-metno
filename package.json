@@ -50,7 +50,8 @@
 			"dist/credentials/MetNorwayWeatherApi.credentials.js"
 		],
 		"nodes": [
-			"dist/nodes/MetNorwayWeather/MetNorwayWeather.node.js"
+			"dist/nodes/MetNorwayWeather/MetNorwayWeather.node.js",
+			"dist/nodes/MetNorwayWeatherAlertTrigger/MetNorwayWeatherAlertTrigger.node.js"
 		]
 	},
 	"devDependencies": {

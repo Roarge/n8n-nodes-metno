@@ -60,12 +60,17 @@ export function createMetRequester(
  */
 export function createSpacedRequest(
 	send: Send,
-): (path: string, contact: string, ifModifiedSince?: string) => Promise<MetResponse> {
+): (path: string, contact: string, ifModifiedSince?: string, expectJson?: boolean) => Promise<MetResponse> {
 	let queue: Promise<unknown> = Promise.resolve();
 	let lastStart: number | undefined;
 
 	// Sends one GET to `url`, once the sends before it have finished and the spacing has passed.
-	const sendSpaced = (url: string, contact: string, ifModifiedSince?: string): Promise<MetResponse> => {
+	const sendSpaced = (
+		url: string,
+		contact: string,
+		ifModifiedSince: string | undefined,
+		expectJson: boolean,
+	): Promise<MetResponse> => {
 		const result = queue.then(async () => {
 			if (lastStart !== undefined) {
 				const wait = lastStart + minimumStartGapMs - Date.now();
@@ -74,7 +79,7 @@ export function createSpacedRequest(
 				}
 			}
 			lastStart = Date.now();
-			return sendOnce(send, url, contact, ifModifiedSince);
+			return sendOnce(send, url, contact, ifModifiedSince, expectJson);
 		});
 		// The next send waits for this one to finish, whether it succeeded or failed.
 		queue = result.then(
@@ -84,11 +89,11 @@ export function createSpacedRequest(
 		return result;
 	};
 
-	return async (path: string, contact: string, ifModifiedSince?: string) => {
+	return async (path: string, contact: string, ifModifiedSince?: string, expectJson = false) => {
 		let url = metBase + path;
 		let redirects = 0;
 		for (;;) {
-			const response = await sendSpaced(url, contact, ifModifiedSince);
+			const response = await sendSpaced(url, contact, ifModifiedSince, expectJson);
 			const location = redirectLocation(response.statusCode, response.headers);
 			if (location === undefined) {
 				return response;
@@ -149,6 +154,7 @@ async function sendOnce(
 	url: string,
 	contact: string,
 	ifModifiedSince: string | undefined,
+	expectJson: boolean,
 ): Promise<MetResponse> {
 	const response = await send({
 		url,
@@ -185,9 +191,10 @@ async function sendOnce(
 	const text = bytes.toString('utf8');
 	let body: unknown = text;
 	let unreadable = false;
-	// A body that is not JSON, although its content type says so, is kept as text and flagged, so
-	// that the node reports it as unreadable instead of a parser message (R-ER-09).
-	if (isJson(contentType) && text.trim() !== '') {
+	// A body of a JSON operation is read as JSON whatever its content type, and a body that does not
+	// parse is kept as text and flagged, so that the node reports it as unreadable (R-ER-09, ROA-78).
+	// Other operations read JSON only when the content type says so.
+	if ((expectJson || isJson(contentType)) && text.trim() !== '') {
 		try {
 			body = JSON.parse(text) as unknown;
 		} catch {

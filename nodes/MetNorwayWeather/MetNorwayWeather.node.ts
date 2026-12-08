@@ -16,7 +16,8 @@ import type {
 	INodeType,
 	INodeTypeDescription,
 } from 'n8n-workflow';
-import { alertQuery, alertsProduct, countyText, pointText, simplifyAlerts } from './alerts';
+import { alertCurrentPath, alertExamplePath, alertsProduct, simplifyAlerts } from './alerts';
+import { capIdOf, readCap } from './cap';
 import { prepareAltitude } from './altitude';
 import {
 	airQualityAreaError,
@@ -32,6 +33,7 @@ import { credentialType, getContact } from './credential';
 import { nowcastCoverage, nowcastProduct, simplifyNowcast } from './nowcast';
 import { isInlandAnswer, oceanCoverage, oceanInlandError, oceanProduct, simplifyOcean } from './ocean';
 import { prepareOffset } from './offset';
+import { fieldNames, pickFields } from './selectFields';
 import { simplifyForecast } from './simplify';
 import { simplifySunMoon, sunriseProduct, type SunMoonOperation } from './sunMoon';
 import { simplifySubseasonal, subseasonalCoverage, subseasonalProduct } from './subseasonal';
@@ -50,8 +52,24 @@ import {
 	type StoredResponse,
 } from './store';
 
-// Statuses that give a body with data (R-OUT-02). Other statuses are reported by ROA-21.
-const bodyStatuses = [200, 203];
+// Statuses that give a body with data (R-OUT-02). Other statuses are reported by ROA-21. A 204 has
+// no body and gives no items (R-OUT-10).
+const bodyStatuses = [200, 203, 204];
+
+// The resources and operations that offer Output and Fields (R-OUT-01). Every one has the same
+// three Output choices.
+const outputResources = [
+	'airQuality',
+	'forecast',
+	'nowcast',
+	'oceanForecast',
+	'subseasonalForecast',
+	'sunAndMoon',
+	'textForecast',
+	'tide',
+	'weatherAlert',
+];
+const outputOperations = ['get', 'getMany', 'getExamples', 'sun', 'moon'];
 
 // Successful statuses whose HTML answer is refused, not read as data (R-ER-08). 204 is included
 // because R-ER-08 names it.
@@ -84,32 +102,13 @@ function alertPath(context: IExecuteFunctions, node: INode, itemIndex: number): 
 		return String(value === null || value === undefined ? fallback : value).trim();
 	};
 
-	const pairs: Array<[string, string]> = [['lang', text('language', 'en')]];
-	for (const [name, parameter] of [
-		['event', 'event'],
-		['incidentName', 'incidentName'],
-		['geographicDomain', 'geographicDomain'],
-	] as const) {
-		const value = text(parameter);
-		if (value !== '') {
-			pairs.push([name, value]);
-		}
-	}
-	const county = countyText(node, text('county'));
-	if (county !== '') {
-		pairs.push(['county', county]);
-	}
-	const point = pointText(node, text('latitude'), text('longitude'));
-	if (point !== undefined) {
-		const coordinates = prepareCoordinates(node, point.latitude, point.longitude);
-		pairs.push(['lat', coordinates.latitude], ['lon', coordinates.longitude]);
-	}
-	const colour = text('riskMatrixColor').toLowerCase();
-	if (colour !== '') {
-		pairs.push(['riskMatrixColor', colour]);
-	}
+	return alertCurrentPath(node, text);
+}
 
-	return `/metalerts/2.0/current.json?${alertQuery(pairs)}`;
+// The path of Weather Alert Get (R-AL-07). The id is checked before any request; a URL gives its cap value.
+function capPath(context: IExecuteFunctions, node: INode, itemIndex: number): string {
+	const given = String(context.getNodeParameter('alert', itemIndex, ''));
+	return `/metalerts/2.0/current?cap=${encodeURIComponent(capIdOf(node, given))}`;
 }
 
 // The product named in the source of the items of each resource (R-OUT-04, ROA-69, ROA-70).
@@ -503,8 +502,37 @@ export class MetNorwayWeather implements INodeType {
 						action: 'Get many current weather alerts',
 						description: 'Get the current weather alerts, with optional filters',
 					},
+					{
+						name: 'Get Examples',
+						value: 'getExamples',
+						action: 'Get example weather alerts',
+						description: 'Get MET Norway example alerts, marked as tests, to build and try workflows without real weather',
+					},
+					{
+						name: 'Get',
+						value: 'get',
+						action: 'Get a weather alert by ID',
+						description:
+							'Get the full CAP file of one alert, by its ID or by the CAP URL that Get Many gives',
+					},
 				],
 				default: 'getMany',
+			},
+			{
+				displayName: 'Alert ID or URL',
+				name: 'alert',
+				type: 'string',
+				required: true,
+				displayOptions: {
+					show: {
+						resource: ['weatherAlert'],
+						operation: ['get'],
+					},
+				},
+				default: '',
+				placeholder: '2.49.0.1.578.0.261203220000.0847_1_0',
+				description:
+					'The alert ID, or the CAP URL that Get Many gives as capUrl, from which the cap value is read',
 			},
 			{
 				displayName: 'Detail',
@@ -616,8 +644,8 @@ export class MetNorwayWeather implements INodeType {
 				type: 'options',
 				displayOptions: {
 					show: {
-						resource: ['airQuality', 'forecast', 'nowcast', 'oceanForecast', 'subseasonalForecast', 'sunAndMoon', 'textForecast', 'tide'],
-						operation: ['get', 'sun', 'moon'],
+						resource: outputResources,
+						operation: outputOperations,
 					},
 				},
 				options: [
@@ -625,16 +653,37 @@ export class MetNorwayWeather implements INodeType {
 						name: 'Simplified',
 						value: 'simplified',
 						description:
-							'Air Quality: one item per entry, with each value under its name and its unit in units, and the location. Forecast, Nowcast, Ocean Forecast and Subseasonal Forecast: one item per time step, with each value named by its path and its unit in units. Sun and Moon: four items, one per event. Text Forecast: one item per area, with its title and text as MET sent them. Tide: one item per row of the table.',
+							'Air Quality: one item per entry, with each value under its name and its unit in units, and the location. Forecast, Nowcast, Ocean Forecast and Subseasonal Forecast: one item per time step, with each value named by its path and its unit in units. Sun and Moon: four items, one per event. Text Forecast: one item per area, with its title and text as MET sent them. Tide: one item per row of the table. Weather Alert: one item per alert, with its properties, its alert period and a link to its CAP file.',
 					},
 					{
 						name: 'Raw',
 						value: 'raw',
 						description: 'The answer from MET as it was sent, with its source',
 					},
+					{
+						name: 'Selected Fields',
+						value: 'selectedFields',
+						description: 'The simplified items, each with only the fields named in Fields, and its source',
+					},
 				],
-				default: 'raw',
+				default: 'simplified',
 				description: 'The form of the output items',
+			},
+			{
+				displayName: 'Fields',
+				name: 'fields',
+				type: 'string',
+				displayOptions: {
+					show: {
+						resource: outputResources,
+						operation: outputOperations,
+						output: ['selectedFields'],
+					},
+				},
+				default: '',
+				placeholder: 'e.g. air_temperature, next_1_hours_precipitation_amount',
+				description:
+					'The names of the simplified fields to keep, separated by commas. A name that an item does not have is left out of it.',
 			},
 			{
 				displayName: 'Harbour',
@@ -751,32 +800,6 @@ export class MetNorwayWeather implements INodeType {
 				default: '',
 			},
 			{
-				displayName: 'Output',
-				name: 'output',
-				type: 'options',
-				displayOptions: {
-					show: {
-						resource: ['weatherAlert'],
-						operation: ['getMany'],
-					},
-				},
-				options: [
-					{
-						name: 'Simplified',
-						value: 'simplified',
-						description:
-							'One item per alert, with its properties, its alert period and a link to its CAP file',
-					},
-					{
-						name: 'Raw',
-						value: 'raw',
-						description: 'The answer from MET as it was sent, with its source',
-					},
-				],
-				default: 'raw',
-				description: 'The form of the output items',
-			},
-			{
 				displayName: 'Include Geometry',
 				name: 'includeGeometry',
 				type: 'boolean',
@@ -797,7 +820,7 @@ export class MetNorwayWeather implements INodeType {
 				displayOptions: {
 					show: {
 						resource: ['weatherAlert'],
-						operation: ['getMany'],
+						operation: ['getMany', 'getExamples'],
 					},
 				},
 				options: [
@@ -975,7 +998,9 @@ export class MetNorwayWeather implements INodeType {
 			// The Contact is checked before every request (R-ID-07).
 			const contact = await getContact(this);
 			const resource = String(this.getNodeParameter('resource', itemIndex, 'forecast'));
-			const output = String(this.getNodeParameter('output', itemIndex, 'raw'));
+			const output = String(this.getNodeParameter('output', itemIndex, 'simplified'));
+			// The names of Selected Fields, read only when that output is chosen (R-OUT-03).
+			const names = output === 'selectedFields' ? fieldNames(String(this.getNodeParameter('fields', itemIndex, ''))) : [];
 			// Latitude and Longitude are read only by the resources that take them.
 			const coordinatesOf = () =>
 				prepareCoordinates(
@@ -983,6 +1008,10 @@ export class MetNorwayWeather implements INodeType {
 					this.getNodeParameter('latitude', itemIndex) as string,
 					this.getNodeParameter('longitude', itemIndex) as string,
 				);
+
+			// The operation of Weather Alert, which decides whether the answer is a CAP file (R-AL-07).
+			const alertOperation = String(this.getNodeParameter('operation', itemIndex, 'getMany'));
+			const capRequest = resource === 'weatherAlert' && alertOperation === 'get';
 
 			let path = '';
 			let simplify: (body: unknown) => IDataObject[];
@@ -993,12 +1022,27 @@ export class MetNorwayWeather implements INodeType {
 			// The values are read and checked before any request. A refused value gives an error item with
 			// Continue On Fail, as an answer that fails does (R-ER-11, ROA-71).
 			try {
-				if (resource === 'weatherAlert') {
+				if (capRequest) {
+					// Get asks for one CAP file (R-AL-07). Simplified output gives one item with its fields
+					// and the whole XML (R-AL-08).
+					path = capPath(this, node, itemIndex);
+					minimumMs = alertMinimumMs;
+					simplify = (body) => {
+						const item = readCap(body);
+						return item === undefined ? [] : [item];
+					};
+				} else if (resource === 'weatherAlert') {
 					// Weather Alert takes its filters as query values (R-AL-01). Simplified output gives one
 					// item per alert, and an empty answer gives none (R-OUT-10).
-					path = alertPath(this, node, itemIndex);
+					// Get Examples asks MET for its example alerts with the Language only (R-AL-10). Its items
+					// have no geometry, as Include Geometry is not offered for it.
+					const alertOperation = String(this.getNodeParameter('operation', itemIndex, 'getMany'));
+					const examples = alertOperation === 'getExamples';
+					path = examples
+						? alertExamplePath(String(this.getNodeParameter('language', itemIndex, 'en')).trim())
+						: alertPath(this, node, itemIndex);
 					minimumMs = alertMinimumMs;
-					const includeGeometry = Boolean(this.getNodeParameter('includeGeometry', itemIndex, false));
+					const includeGeometry = !examples && Boolean(this.getNodeParameter('includeGeometry', itemIndex, false));
 					simplify = (body) => (body === '' ? [] : simplifyAlerts(body, includeGeometry));
 				} else if (resource === 'airQuality') {
 					// Air Quality takes a point with an area class, or a station alone, and an optional
@@ -1108,28 +1152,42 @@ export class MetNorwayWeather implements INodeType {
 			const url = normalisedUrl(path);
 			const product = productOf(resource);
 			const itemsOf = (answer: Answer): INodeExecutionData[] => {
-				// Simplified output gives one item per time step, event or record, each with the source of
-				// the answer (R-FC-02, R-SM-03, R-OUT-06). Raw output keeps MET's body as data.
-				if (output === 'simplified') {
+				// An answer with no body gives no items in any output, so Always Output Data can handle it
+				// (R-OUT-10).
+				if (answer.body === '') {
+					return [];
+				}
+				// Simplified and Selected Fields output give one item per time step, event or record, each
+				// with the source of the answer (R-FC-02, R-SM-03, R-OUT-06). Raw output keeps MET's body as
+				// data.
+				if (output !== 'raw') {
 					// A point on land gets MET's answer with no time steps, which is an input error here
-					// (R-OC-02). Raw output keeps the answer as it is.
+					// (R-OC-02), with or without Continue On Fail. Raw output keeps the answer as it is.
 					if (resource === 'oceanForecast' && isInlandAnswer(answer.body)) {
-						throw oceanInlandError(node, itemIndex);
+						const error = oceanInlandError(node, itemIndex);
+						if (!this.continueOnFail()) {
+							throw error;
+						}
+						return [errorItem(error, itemIndex)];
 					}
 					// A Sun or Moon item holds the derived timeUtc, so its source names it, and an Ocean
 					// Forecast item names the derived snapped (R-OUT-06).
-					const itemSource = withStatusWarning(
-						resource === 'sunAndMoon'
-							? sunMoonItemSource(answer.source)
-							: resource === 'oceanForecast'
-								? oceanItemSource(answer.source)
-								: answer.source,
-						answer.statusCode,
-					);
-					return simplify(answer.body).map((item) => ({
-						json: { ...item, source: structuredClone(itemSource) },
-						pairedItem: { item: itemIndex },
-					}));
+					// Under Selected Fields the derived fields named are only those the item still holds.
+					return simplify(answer.body).map((item) => {
+						const json = output === 'selectedFields' ? pickFields(item, names) : item;
+						const itemSource = withStatusWarning(
+							resource === 'sunAndMoon'
+								? sunMoonItemSource(answer.source, json)
+								: resource === 'oceanForecast'
+									? oceanItemSource(answer.source, json)
+									: answer.source,
+							answer.statusCode,
+						);
+						return {
+							json: { ...json, source: structuredClone(itemSource) },
+							pairedItem: { item: itemIndex },
+						};
+					});
 				}
 				return [
 					{
@@ -1145,7 +1203,8 @@ export class MetNorwayWeather implements INodeType {
 			// The stored entry of this URL, if the node has one (R-CA-01). A repeat before its next allowed
 			// time is answered from the store, and no request is sent (R-CA-06).
 			const stored = storedEntries(this.getWorkflowStaticData('node')).find((entry) => entry.url === url);
-			if (stored !== undefined && Date.now() < stored.nextAllowedAt) {
+			// A stored CAP file is used whatever its Expires, as CAP files never change (R-CA-10).
+			if (stored !== undefined && (capRequest || Date.now() < stored.nextAllowedAt)) {
 				returnData.push(...itemsOf(servedAnswer(stored, product)));
 				continue;
 			}
@@ -1156,7 +1215,9 @@ export class MetNorwayWeather implements INodeType {
 				stored !== undefined && stored.status !== 203 && stored.lastModified !== null
 					? stored.lastModified
 					: undefined;
-			const response = await request(path, contact, conditional);
+			// Every answer but Tide's and Weather Alert Get's (CAP XML) is JSON, so its body is read as JSON (ROA-78).
+			const expectJson = resource !== 'tide' && !capRequest;
+			const response = await request(path, contact, conditional, expectJson);
 
 			// A redirect that was not followed, or an HTML page given as a success, is not MET's data
 			// (R-REQ-06, R-ER-08). A failing status with an HTML body is still a status error.
@@ -1225,9 +1286,20 @@ export class MetNorwayWeather implements INodeType {
 				continue;
 			}
 
+			// A CAP answer with a body that has no alert element is unreadable, in both outputs (R-ER-09).
+			// An empty body gives no items, as any empty answer does (R-OUT-10).
+			if (capRequest && response.body !== '' && readCap(response.body) === undefined) {
+				const error = unreadableResponseError(node, itemIndex);
+				if (!this.continueOnFail()) {
+					throw error;
+				}
+				returnData.push(errorItem(error, itemIndex));
+				continue;
+			}
+
 			// A Tide body that cannot be read is an error in both outputs, never numbers from the wrong
-			// columns (R-TD-05, R-ER-09).
-			if (resource === 'tide' && readTideTable(response.body) === undefined) {
+			// columns (R-TD-05, R-ER-09). An empty body holds no table and gives no items instead (R-OUT-10).
+			if (resource === 'tide' && response.body !== '' && readTideTable(response.body) === undefined) {
 				const error = unreadableError(node, itemIndex);
 				if (!this.continueOnFail()) {
 					throw error;
@@ -1238,17 +1310,22 @@ export class MetNorwayWeather implements INodeType {
 
 			// The answer is recorded in the store of this node, under its normalised URL, before the
 			// items are made (R-CA-01, R-CA-11). Only an answer that has passed the checks above gets here.
-			storeResponse(
-				this.getWorkflowStaticData('node') as Record<string, unknown>,
-				entryFor({
-					url,
-					body: response.body,
-					status: response.statusCode,
-					headers: response.headers,
-					receivedAt: response.receivedAt,
-					minimumMs,
-				}),
-			);
+			// A CAP file is stored only as a 200 or 203 with a body, so an empty answer is never reused (R-CA-11).
+			const storable =
+				!capRequest || ((response.statusCode === 200 || response.statusCode === 203) && response.body !== '');
+			if (storable) {
+				storeResponse(
+					this.getWorkflowStaticData('node') as Record<string, unknown>,
+					entryFor({
+						url,
+						body: response.body,
+						status: response.statusCode,
+						headers: response.headers,
+						receivedAt: response.receivedAt,
+						minimumMs,
+					}),
+				);
+			}
 
 			// The source of an item is built from the answer as it was received (R-OUT-04). An Ocean
 			// Forecast item gets the same source as the Forecast items (R-OUT-04), and so does a Tide
