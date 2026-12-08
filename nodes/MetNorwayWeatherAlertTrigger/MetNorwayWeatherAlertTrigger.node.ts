@@ -16,7 +16,7 @@ import type {
 	IPollFunctions,
 } from 'n8n-workflow';
 import { alertCurrentPath, alertExamplePath, alertsProduct, simplifyAlerts } from '../MetNorwayWeather/alerts';
-import { buildSource } from '../MetNorwayWeather/source';
+import { buildSource, withStatusWarning } from '../MetNorwayWeather/source';
 import { credentialType, getContact } from '../MetNorwayWeather/credential';
 import { statusError, unreadableResponseError, unrecognisedPathError } from '../MetNorwayWeather/errors';
 import { createSpacedRequest, type MetResponse } from '../MetNorwayWeather/transport';
@@ -353,7 +353,21 @@ export class MetNorwayWeatherAlertTrigger implements INodeType {
 		if (emitted.length === 0) {
 			return null;
 		}
-		return [this.helpers.returnJsonArray(emitted)];
+		// Each emitted item carries the source of this answer (R-OUT-04, R-OUT-05), with the warning
+		// of a 203 (R-ER-10), as the items of Weather Alert Get Many do.
+		const source = withStatusWarning(
+			buildSource({
+				receivedAt: response.receivedAt,
+				headers: response.headers,
+				product: alertsProduct,
+			}),
+			response.statusCode,
+		);
+		return [
+			this.helpers.returnJsonArray(
+				emitted.map((alert) => ({ ...alert, source: structuredClone(source) }) as IDataObject),
+			),
+		];
 	}
 }
 
@@ -446,12 +460,15 @@ async function manualSample(
 	return {
 		...first,
 		sample: true,
-		source: buildSource({
-			receivedAt: entry.fetchedAt,
-			headers: { expires: entry.expires, 'last-modified': entry.lastModified },
-			product: alertsProduct,
-			fromStore,
-			revalidatedAt: entry.revalidatedAt,
-		}) as IDataObject,
+		source: withStatusWarning(
+			buildSource({
+				receivedAt: entry.fetchedAt,
+				headers: { expires: entry.expires, 'last-modified': entry.lastModified },
+				product: alertsProduct,
+				fromStore,
+				revalidatedAt: entry.revalidatedAt,
+			}),
+			entry.status,
+		) as IDataObject,
 	};
 }
