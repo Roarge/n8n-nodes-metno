@@ -66,7 +66,7 @@ The Nordic area is approximated by two boxes, see the known limits below.
 ### Pauses after errors
 
 - After a **429** (too many requests), the node pauses all of its requests for **10 minutes**. During the pause it sends nothing and returns stored responses where it has them. Where it has none, the item stops with the message `Requests to MET Norway are paused until <time>`. Here `<time>` is the moment the pause ends, in UTC, in the form `YYYY-MM-DDTHH:MM:SSZ`, such as `2026-12-08T10:15:00Z`.
-- A request repeated before its own allowed time, when the node holds no stored body for it, stops the item with the message `MET Norway allows this request again at <time>`. Here `<time>` is the moment the request is allowed again, in UTC, in the form `YYYY-MM-DDTHH:MM:SSZ`, such as `2026-12-08T10:15:00Z`. This happens, for example, within 60 seconds of a 502, 503 or 504, and for a body that was not stored because it was over 512 kB or was removed under the store limits.
+- A request repeated before its own allowed time, when the node holds no stored body for it, stops the item with the message `MET Norway allows this request again at <time>`. Here `<time>` is the moment the request is allowed again, in UTC, in the form `YYYY-MM-DDTHH:MM:SSZ`, such as `2026-12-08T10:15:00Z`. This happens, for example, within 60 seconds of a 502, 503 or 504, and for a body that was not stored because it was over 512 kB, or was removed to keep the store within 20 bodies and 1 MB. A body removed that way keeps its timing, so the message gives the time the request is allowed again.
 - After a **502**, **503** or **504**, the node does not ask for the same request again for at least **60 seconds**.
 - After a **403**, the node sets no pause, because you may correct the Contact and try again. It does stop sending requests in that run, and any remaining items fail with the same error.
 
@@ -78,6 +78,7 @@ The Nordic area is approximated by two boxes, see the known limits below.
 
 ### Limits of the store and of the rules
 
+- **Timing is kept for at most 200 URLs, and a request for a URL whose timing was removed under that limit is sent again even before its allowed time.** Once more than 200 URLs have timing, the node removes whole entries, those without a body first. For such a URL no `If-Modified-Since` is sent either, so the node asks for the response again in full.
 - **Two nodes asking for the same data each send their own request.** The store belongs to one workflow node.
 - **It is not yet confirmed whether manual runs save static data.** If only production executions save it, a manual run may start with an empty store and ask MET again.
 - **The Nordic area is approximated by two boxes.** MET publishes the Nordic region only as a map. The boxes give the 3-hour interval to the southernmost part of Denmark, the Faroe Islands, Iceland and Svalbard, which MET counts as Nordic, and the 30-minute interval to part of Russian Karelia.
@@ -90,6 +91,7 @@ A run can return stored data, or no items at all:
 - Stored data is returned when a request is repeated before its allowed time, as described above.
 - No items are returned for an empty answer, such as a 204 or an empty body.
 - In Simplified and in Selected Fields output, a response with no features or time steps gives no items. Weather alerts, for example, give no items in Simplified and in Selected Fields output when no alert is active. Raw output gives one item holding MET's answer.
+- An Ocean Forecast for a point on land is the exception. MET answers with no time steps, and in Simplified and in Selected Fields output the item fails with the input error `There is no ocean forecast for this location`, with a description advising a point at sea or nearer the coast, instead of giving no items. Raw output gives one item holding MET's answer.
 
 To keep a workflow going when there are no items, turn on n8n's **Always Output Data** setting in the node's Settings tab. See the examples below.
 
@@ -125,7 +127,7 @@ To keep a workflow going when there are no items, turn on n8n's **Always Output 
 3. Set **Latitude** and **Longitude** as in the forecast example.
 4. Set **Date** to a day in the form `YYYY-MM-DD`, such as `2026-12-08`. Leave it empty and the request does not send a date.
 5. Set **Offset** to the time zone in which MET gives the event times, such as `+01:00`. Leave it empty and the request does not send an offset.
-6. With Output left on Simplified, each request gives four items, `sunrise`, `sunset`, `solarnoon` and `solarmidnight` (or `moonrise`, `moonset`, `high_moon` and `low_moon`). With Output set to Raw, each request gives one item holding MET's answer.
+6. With Output left on Simplified, or set to Selected Fields, each request gives four items, `sunrise`, `sunset`, `solarnoon` and `solarmidnight` (or `moonrise`, `moonset`, `high_moon` and `low_moon`). With Output set to Raw, each request gives one item holding MET's answer.
 
 ### Empty results
 
