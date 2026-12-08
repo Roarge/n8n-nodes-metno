@@ -34,14 +34,14 @@ A non-personal address is preferred, such as a team mailbox, a project website o
 - has no host, such as `ops@` or `https://`,
 - has an email address or web address whose host has no dot, such as `ops@localdomain`, since the host must contain a dot,
 - has an email address whose host, everything after the @, has white space or one of the characters `/`, `\`, `?`, `#`, `@`, `:`, `[` and `]`, such as `ops@team.org/contact`,
-- has a web address whose host has white space, a `\`, a `:` that is not followed by a port, a `[` or a `]`,
+- has a web address whose host has white space, a `\`, a `[`, a `]` or a `:` with anything but digits or nothing after it, such as `https://team.org:abc`, since only a `:` at the end of the host with digits or nothing after it, the port, is left out of the host, so `https://team.org:8080` and `https://team.org:` are accepted,
 - has a host that begins with a dot or has two dots in a row, such as `ops@team..org`,
 - is one of MET's own example contacts (`acmeweathersite.com`, `support@acmeweathersite.com` or `github.com/acmeweatherapp`),
 - contains `MyTestApp` or `mozilla` anywhere,
 - is one of the generic client names MET bans, `okhttp`, `dalvik`, `fhttp` or `java`, on its own or followed by `/`,
 - has a reserved host, such as `example.com` (and `example.net`, `example.org`, and their subdomains), `localhost`, or a name ending in `.example`, `.test`, `.invalid` or `.localhost`.
 
-With no credential selected, the node stops in the same way. MET's example contacts and the generic client names are refused in any letter case, and so are `MyTestApp` and `mozilla`. One dot at the end of a host is dropped before these checks, so `ops@team.org.` is accepted. Each refusal stops the node with the input error `The Contact in the MET Norway Weather API credential cannot be used`, and the node tells you which field to fix with this description:
+With no credential selected, the node stops in the same way. MET's example contacts are compared with the whole Contact as written, in any letter case, so a dot at the end does not make one of them. The generic client names are refused in any letter case, and so are `MyTestApp` and `mozilla`. One dot at the end of a host is dropped before the checks of the host, the check of reserved hosts among them, so `ops@team.org.` is accepted and `ops@example.com.` is refused. Each refusal stops the node with the input error `The Contact in the MET Norway Weather API credential cannot be used`, and the node tells you which field to fix with this description:
 
 Enter an email address or a web address where MET Norway can reach whoever runs this n8n instance.
 
