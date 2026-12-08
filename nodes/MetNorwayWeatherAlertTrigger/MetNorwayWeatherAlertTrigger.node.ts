@@ -18,8 +18,8 @@ import type {
 import { alertCurrentPath, alertExamplePath, alertsProduct, simplifyAlerts } from '../MetNorwayWeather/alerts';
 import { buildSource } from '../MetNorwayWeather/source';
 import { credentialType, getContact } from '../MetNorwayWeather/credential';
-import { statusError, unreadableResponseError } from '../MetNorwayWeather/errors';
-import { createSpacedRequest } from '../MetNorwayWeather/transport';
+import { statusError, unreadableResponseError, unrecognisedPathError } from '../MetNorwayWeather/errors';
+import { createSpacedRequest, type MetResponse } from '../MetNorwayWeather/transport';
 import {
 	alertMinimumMs,
 	entryFor,
@@ -259,7 +259,7 @@ export class MetNorwayWeatherAlertTrigger implements INodeType {
 
 		// Stored before the request, so that a failed request also starts the 10 minutes (R-TR-02).
 		staticData.lastRequestAt = now;
-		const response = await request(path, contact, conditional);
+		const response = await request(path, contact, conditional, true);
 
 		// 304: the feed has not changed since the stored answer, so nothing is new. Its ids are still
 		// in force, so they count as seen now (docs/decisions/ROA-34.md).
@@ -280,6 +280,7 @@ export class MetNorwayWeatherAlertTrigger implements INodeType {
 			}
 			return null;
 		}
+		throwForRefusedAnswer(node, response);
 		if (response.statusCode !== 200 && response.statusCode !== 203) {
 			throw statusError(node, response, { resource: 'Weather Alert' });
 		}
@@ -328,6 +329,24 @@ export class MetNorwayWeatherAlertTrigger implements INodeType {
 // The request function of a poll: one request, with the optional If-Modified-Since value.
 type Send = (options: IHttpRequestOptions) => Promise<IN8nHttpFullResponse>;
 
+// Statuses whose HTML page is given as a success (R-ER-08). A failing status with an HTML body is
+// reported by its status instead.
+const htmlSuccessStatuses = [200, 203];
+
+/**
+ * Throws the input error for a redirect the node does not follow, or an HTML page given as a
+ * success (R-ER-08). Nothing is stored for such an answer, by a poll or by a manual run (R-TR-06,
+ * R-CA-11).
+ */
+function throwForRefusedAnswer(node: INode, response: MetResponse): void {
+	if (
+		response.redirectRefused === true ||
+		(htmlSuccessStatuses.includes(response.statusCode) && response.html === true)
+	) {
+		throw unrecognisedPathError(node);
+	}
+}
+
 /**
  * The first example alert of MET's example.json, as a sample item (R-TR-07). The answer is kept in
  * the store of the node under its normalised URL, and a repeat before the next allowed time is
@@ -359,7 +378,7 @@ async function manualSample(
 				: undefined;
 		const contact = await getContact(context);
 		const request = createSpacedRequest(send);
-		const response = await request(path, contact, conditional);
+		const response = await request(path, contact, conditional, true);
 		if (stored !== undefined && conditional !== undefined && response.statusCode === 304) {
 			entry = revalidatedEntry(stored, {
 				headers: response.headers,
@@ -368,6 +387,7 @@ async function manualSample(
 			});
 			fromStore = true;
 		} else {
+			throwForRefusedAnswer(node, response);
 			if (response.statusCode !== 200 && response.statusCode !== 203) {
 				throw statusError(node, response, { resource: 'Weather Alert' });
 			}
