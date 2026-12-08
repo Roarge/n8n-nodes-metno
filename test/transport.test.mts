@@ -161,6 +161,22 @@ describe('createMetRequester', () => {
 		}
 	});
 
+	it('flags a JSON body of white space as unreadable, but leaves a body with no bytes unread (R-ER-09, R-OUT-10)', async () => {
+		for (const text of [' ', '\n', ' \r\n\t ']) {
+			const fake = fakeSend([
+				{ headers: { 'content-type': 'application/json;charset=UTF-8' }, body: Buffer.from(text) },
+			]);
+			const pending = createMetRequester(fake.send, contact)(path);
+			await vi.runAllTimersAsync();
+			expect(await pending).toMatchObject({ statusCode: 200, body: text, unreadable: true });
+			expect(fake.send).toHaveBeenCalledTimes(1);
+		}
+		const empty = fakeSend([{ headers: { 'content-type': 'application/json' }, body: Buffer.alloc(0) }]);
+		const pending = createMetRequester(empty.send, contact)(path);
+		await vi.runAllTimersAsync();
+		expect(await pending).toMatchObject({ statusCode: 200, body: '', unreadable: false });
+	});
+
 	it('reads an unencoded text body as UTF-8 and keeps its leading space', async () => {
 		const fake = fakeSend([
 			{ headers: { 'content-type': 'text/plain;charset=UTF-8' }, body: Buffer.from(' MET - PROGNOSER\nø\n') },

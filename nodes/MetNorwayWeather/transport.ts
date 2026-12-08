@@ -193,8 +193,10 @@ async function sendOnce(
 	let unreadable = false;
 	// A body of a JSON operation is read as JSON whatever its content type, and a body that does not
 	// parse is kept as text and flagged, so that the node reports it as unreadable (R-ER-09, ROA-78).
-	// Other operations read JSON only when the content type says so.
-	if ((expectJson || isJson(contentType)) && text.trim() !== '') {
+	// A body of white space is not JSON, so it is flagged too (ROA-82). Only a body with no bytes at
+	// all is left unread, as R-OUT-10 gives it no items. Other operations read JSON only when the
+	// content type says so.
+	if ((expectJson || isJson(contentType)) && text !== '') {
 		try {
 			body = JSON.parse(text) as unknown;
 		} catch {
