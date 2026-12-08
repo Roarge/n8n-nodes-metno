@@ -16,7 +16,7 @@ This package is not made by or endorsed by MET Norway, Yr or NRK. It is a third-
 
 MET Norway needs a way to reach the operator of every client that uses its API. If it cannot contact you, it may block your client without warning, and then every workflow that uses the node stops working. For this reason the MET Norway Weather API credential has one required field, **Contact**, which starts empty. The package contains no contact of its own. Each n8n installation has its own operator, so each operator enters their own.
 
-The node sends the Contact in every request, in the User-Agent header as `n8n-nodes-metno/<version> <contact>`. MET logs the IP address of your n8n server and the coordinates you request, so MET can reach you through the Contact and see what your installation asks for.
+The node sends the Contact in every request, in the User-Agent header as `n8n-nodes-metno/<version> <contact>`. MET reaches you through the Contact. MET also logs the IP address of your n8n server and the coordinates you request.
 
 **What to enter.** MET accepts:
 
@@ -27,22 +27,22 @@ A non-personal address is preferred, such as a team mailbox, a project website o
 
 **What the node refuses.** The node stops before sending any request, and tells you which field to fix, when the Contact:
 
-- is longer than 200 characters, or has control characters, such as a line break;
-- has an email address or web address whose host has no dot, such as `ops@localdomain`. The host must contain a dot;
-- is one of MET's own example contacts (`acmeweathersite.com`, `support@acmeweathersite.com` or `github.com/acmeweatherapp`);
-- contains `MyTestApp` or `mozilla` anywhere, in any letter case;
-- is one of the generic client names MET bans, `okhttp`, `dalvik`, `fhttp` or `java`, on its own or followed by `/`;
+- is longer than 200 characters, or has control characters, such as a line break.
+- has an email address or web address whose host has no dot, such as `ops@localdomain`. The host must contain a dot.
+- is one of MET's own example contacts (`acmeweathersite.com`, `support@acmeweathersite.com` or `github.com/acmeweatherapp`).
+- contains `MyTestApp` or `mozilla` anywhere, in any letter case.
+- is one of the generic client names MET bans, `okhttp`, `dalvik`, `fhttp` or `java`, on its own or followed by `/`.
 - has a reserved host, such as `example.com` (and `example.net`, `example.org`, and their subdomains), `localhost`, or a name ending in `.example`, `.test`, `.invalid` or `.localhost`.
 
 Enter an email address or a web address where MET Norway can reach whoever runs this n8n instance.
 
 ## Terms of service
 
-MET Norway's terms of service apply to every use of the node, and you accept them when you use it. Read them at [api.met.no/doc/TermsOfService](https://api.met.no/doc/TermsOfService). The terms say:
+MET Norway's terms of service apply to every use of the node, and you must read and accept them before you use it, as the terms themselves say. Read them at [api.met.no/doc/TermsOfService](https://api.met.no/doc/TermsOfService). The terms say:
 
 > The Terms of Service constitute a legally binding agreement which must be read, understood and accepted by a human in authority before using our service.
 
-The node follows the traffic rules on your behalf, as described below, but it cannot make you follow them outside the node. Do not use the node to send requests to MET Norway by other means.
+The node follows the traffic rules on your behalf, as described below, but it cannot make you follow them outside the node. A request sent to MET Norway by other means, such as n8n's HTTP Request node, goes through none of the node's store, minimum intervals, pauses or spacing of requests, and MET's terms apply to it as well.
 
 ## What the node does on your behalf
 
@@ -82,7 +82,7 @@ The Nordic area is approximated by two boxes, see the known limits below.
 - **Two nodes asking for the same data each send their own request.** The store belongs to one workflow node.
 - **It is not yet confirmed whether manual runs save static data.** If only production executions save it, a manual run may start with an empty store and ask MET again.
 - **The Nordic area is approximated by two boxes.** MET publishes the Nordic region only as a map. The boxes give the 3-hour interval to the southernmost part of Denmark, the Faroe Islands, Iceland and Svalbard, which MET counts as Nordic, and the 30-minute interval to part of Russian Karelia.
-- **MET does not state how its limit of 20 requests a second applies to a package shared by many installations.** The node sends its requests one at a time, at least 200 ms apart, which keeps one node well below that limit. Other installations of the package can still add up.
+- **MET does not state how its limit of 20 requests a second applies to a package shared by many installations.** The node sends the requests of one execution one at a time, at least 200 ms apart. Executions of the node that run at the same time each keep their own spacing, so their requests are not spaced from each other. Other installations of the package can still add up.
 
 ### Empty results and stored data
 
