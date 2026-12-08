@@ -305,11 +305,16 @@ export class MetNorwayWeatherAlertTrigger implements INodeType {
 			return null;
 		}
 		throwForRefusedAnswer(node, response);
-		if (response.statusCode !== 200 && response.statusCode !== 203) {
+		if (![200, 203, 204].includes(response.statusCode)) {
 			throw statusError(node, response, { resource: 'Weather Alert' });
 		}
 		if (response.unreadable === true) {
 			throw unreadableResponseError(node);
+		}
+		// A 204 or an empty body holds no list of alerts. It is not stored, so the stored entry and the
+		// stored ids stay as they were, and nothing is emitted (R-ER-07, R-OUT-10, R-CA-11).
+		if (response.statusCode === 204 || response.body === '') {
+			return null;
 		}
 		storeResponse(
 			staticData,
@@ -376,7 +381,7 @@ type Send = (options: IHttpRequestOptions) => Promise<IN8nHttpFullResponse>;
 
 // Statuses whose HTML page is given as a success (R-ER-08). A failing status with an HTML body is
 // reported by its status instead.
-const htmlSuccessStatuses = [200, 203];
+const htmlSuccessStatuses = [200, 203, 204];
 
 /**
  * Throws the input error for a redirect the node does not follow, or an HTML page given as a
@@ -433,11 +438,16 @@ async function manualSample(
 			fromStore = true;
 		} else {
 			throwForRefusedAnswer(node, response);
-			if (response.statusCode !== 200 && response.statusCode !== 203) {
+			if (![200, 203, 204].includes(response.statusCode)) {
 				throw statusError(node, response, { resource: 'Weather Alert' });
 			}
 			if (response.unreadable === true) {
 				throw unreadableResponseError(node);
+			}
+			// A 204 or an empty body holds no list of alerts: nothing is stored and nothing is returned
+			// (R-ER-07, R-OUT-10, R-TR-08, R-CA-11).
+			if (response.statusCode === 204 || response.body === '') {
+				return undefined;
 			}
 			entry = entryFor({
 				url,
