@@ -93,15 +93,28 @@ export const derivedNote =
  * `derived` and carries the note that goes with it. A raw item holds MET's body unchanged, so it
  * gets no derived field.
  */
-export function sunMoonItemSource(source: Record<string, unknown>): Record<string, unknown> {
-	return { ...source, derived: ['timeUtc'], derivedNote };
+export function sunMoonItemSource(source: Record<string, unknown>, item?: Record<string, unknown>): Record<string, unknown> {
+	return sourceWithDerived(source, ['timeUtc'], item);
 }
 
 /**
  * The `source` of a simplified Ocean Forecast item, built from the Forecast-style source of the
  * answer (R-OUT-06). Each such item holds `snapped`, which the node derives, whether it is true or
- * false, so the source lists it in `derived` and carries the note.
+ * false, so the source lists it in `derived` and carries the note. Given the item, the source names
+ * `snapped` only when the item holds it.
  */
-export function oceanItemSource(source: Record<string, unknown>): Record<string, unknown> {
-	return { ...source, derived: ['snapped'], derivedNote };
+export function oceanItemSource(source: Record<string, unknown>, item?: Record<string, unknown>): Record<string, unknown> {
+	return sourceWithDerived(source, ['snapped'], item);
+}
+
+// The source of an item that names the derived fields it holds. A Selected Fields item that left a
+// derived field out names neither it nor the note (R-OUT-03, R-OUT-06). Without an item, every
+// candidate is named, as a simplified item holds all of them.
+function sourceWithDerived(
+	source: Record<string, unknown>,
+	candidates: readonly string[],
+	item?: Record<string, unknown>,
+): Record<string, unknown> {
+	const derived = candidates.filter((name) => item === undefined || Object.prototype.hasOwnProperty.call(item, name));
+	return derived.length === 0 ? { ...source } : { ...source, derived, derivedNote };
 }
