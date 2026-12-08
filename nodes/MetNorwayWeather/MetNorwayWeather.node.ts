@@ -40,15 +40,22 @@ import { simplifySubseasonal, subseasonalCoverage, subseasonalProduct } from './
 import { prepareHarbour, readTideTable, tidePath, tideProduct, unreadableError } from './tide';
 import { simplifyTextForecast, textForecastFile, textForecastProduct } from './textForecast';
 import { buildSource, creditSource, oceanItemSource, sunMoonItemSource, withStatusWarning } from './source';
-import { createSpacedRequest } from './transport';
+import { createSpacedRequest, type MetResponse } from './transport';
 import {
+	allowedAtText,
 	alertMinimumMs,
 	entryFor,
 	forecastMinimumMs,
+	holdMs,
+	holdUrl,
 	normalisedUrl,
+	pauseMs,
+	pauseRequests,
+	pausedUntil,
 	revalidatedEntry,
-	storedEntries,
+	storedEntry,
 	storeResponse,
+	touchStored,
 	type StoredResponse,
 } from './store';
 
@@ -988,6 +995,9 @@ export class MetNorwayWeather implements INodeType {
 				options,
 			) as Promise<IN8nHttpFullResponse>;
 		const request = createSpacedRequest(send);
+		// The answer to each URL asked in this execution, whatever its status, so that a later item
+		// with the same URL shares it and sends no request of its own (R-CA-14).
+		const answers = new Map<string, MetResponse>();
 
 		for (let itemIndex = 0; itemIndex < items.length; itemIndex++) {
 			if (stopped !== undefined) {
@@ -1206,22 +1216,78 @@ export class MetNorwayWeather implements INodeType {
 
 			// The stored entry of this URL, if the node has one (R-CA-01). A repeat before its next allowed
 			// time is answered from the store, and no request is sent (R-CA-06).
-			const stored = storedEntries(this.getWorkflowStaticData('node')).find((entry) => entry.url === url);
-			// A stored CAP file is used whatever its Expires, as CAP files never change (R-CA-10).
-			if (stored !== undefined && (capRequest || Date.now() < stored.nextAllowedAt)) {
+			// The store of this node, and the entry of this URL with a copy of its body if it has one
+			// (R-CA-01). Only one entry is copied, so the work of an item does not grow with the store.
+			const staticData = this.getWorkflowStaticData('node') as Record<string, unknown>;
+			const now = Date.now();
+			const stored = storedEntry(staticData, url);
+			const paused = pausedUntil(staticData);
+			const pausedNow = paused !== undefined && now < paused;
+			// A repeat before the next allowed time is answered from the stored body, and no request is
+			// sent (R-CA-06). During a pause after a 429 every stored body is served (R-ER-13). A stored
+			// CAP file is used whatever its Expires, as CAP files never change (R-CA-10).
+			if (stored !== undefined && stored.body !== null && (capRequest || pausedNow || now < stored.nextAllowedAt)) {
+				touchStored(staticData, url, now);
 				returnData.push(...itemsOf(servedAnswer(stored, product)));
 				continue;
 			}
 
+			// An item that shares its URL with an earlier item of this execution takes that item's answer,
+			// whatever its status, and sends no request (R-CA-14).
+			const earlier = answers.get(url);
+			const reused = earlier !== undefined;
+			let response: MetResponse;
 			// A repeat after the next allowed time asks again with If-Modified-Since, equal to the stored
 			// Last-Modified (R-CA-07). A 203 is never sent one, as its version does not support it (R-CA-09).
-			const conditional =
-				stored !== undefined && stored.status !== 203 && stored.lastModified !== null
-					? stored.lastModified
-					: undefined;
-			// Every answer but Tide's and Weather Alert Get's (CAP XML) is JSON, so its body is read as JSON (ROA-78).
-			const expectJson = resource !== 'tide' && !capRequest;
-			const response = await request(path, contact, conditional, expectJson);
+			let conditional: string | undefined;
+			if (earlier !== undefined) {
+				response = earlier;
+			} else {
+				// A pause after a 429 refuses every request, and a URL whose timing has not passed is refused
+				// too, each with the time it is allowed again (R-ER-13, R-CA-06). The time is rounded up.
+				const refusal =
+					pausedNow && paused !== undefined
+						? new NodeOperationError(
+								node,
+								`Requests to MET Norway are paused until ${allowedAtText(paused)}`,
+								{ itemIndex },
+							)
+						: stored !== undefined && now < stored.nextAllowedAt
+							? new NodeOperationError(
+									node,
+									`MET Norway allows this request again at ${allowedAtText(stored.nextAllowedAt)}`,
+									{ itemIndex },
+								)
+							: undefined;
+				if (refusal !== undefined) {
+					if (!this.continueOnFail()) {
+						throw refusal;
+					}
+					returnData.push(errorItem(refusal, itemIndex));
+					continue;
+				}
+				conditional =
+					stored !== undefined && stored.body !== null && stored.status !== 203 && stored.lastModified !== null
+						? stored.lastModified
+						: undefined;
+				// Every answer but Tide's and Weather Alert Get's (CAP XML) is JSON, so its body is read as JSON (ROA-78).
+				const expectJson = resource !== 'tide' && !capRequest;
+				response = await request(path, contact, conditional, expectJson);
+				// The answer is kept for the items of this execution that share the URL, whatever its status (R-CA-14).
+				answers.set(url, response);
+				// MET's overload signals: a 429 pauses every request of the node (R-ER-13), and a 502, 503 or
+				// 504 holds back this URL (R-ER-14). A 403 sets nothing (R-ER-15).
+				if (response.statusCode === 429) {
+					pauseRequests(staticData, response.receivedAt + pauseMs);
+				}
+				if ([502, 503, 504].includes(response.statusCode)) {
+					holdUrl(staticData, url, {
+						until: response.receivedAt + holdMs,
+						now: response.receivedAt,
+						status: response.statusCode,
+					});
+				}
+			}
 
 			// A redirect that was not followed, or an HTML page given as a success, is not MET's data
 			// (R-REQ-06, R-ER-08). A failing status with an HTML body is still a status error.
@@ -1317,7 +1383,7 @@ export class MetNorwayWeather implements INodeType {
 			// A CAP file is stored only as a 200 or 203 with a body, so an empty answer is never reused (R-CA-11).
 			const storable =
 				!capRequest || ((response.statusCode === 200 || response.statusCode === 203) && response.body !== '');
-			if (storable) {
+			if (storable && !reused) {
 				storeResponse(
 					this.getWorkflowStaticData('node') as Record<string, unknown>,
 					entryFor({
