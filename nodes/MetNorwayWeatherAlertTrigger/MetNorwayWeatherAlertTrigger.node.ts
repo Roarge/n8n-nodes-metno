@@ -4,7 +4,7 @@
 // It sends no request within 10 minutes of the last one (R-TR-02), nor before the next allowed
 // time of the feed URL, and it forgets an id 7 days after it was last in its feed (R-TR-03).
 
-import { NodeConnectionTypes } from 'n8n-workflow';
+import { NodeConnectionTypes, NodeOperationError } from 'n8n-workflow';
 import type {
 	IDataObject,
 	IHttpRequestOptions,
@@ -22,8 +22,14 @@ import { statusError, unreadableResponseError, unrecognisedPathError } from '../
 import { createSpacedRequest, type MetResponse } from '../MetNorwayWeather/transport';
 import {
 	alertMinimumMs,
+	allowedAtText,
 	entryFor,
+	holdMs,
+	holdUrl,
 	normalisedUrl,
+	pauseMs,
+	pauseRequests,
+	pausedUntil,
 	revalidatedEntry,
 	storedEntries,
 	storeResponse,
@@ -238,6 +244,12 @@ export class MetNorwayWeatherAlertTrigger implements INodeType {
 			return sample === undefined ? null : [this.helpers.returnJsonArray([sample])];
 		}
 
+		// During a pause after a 429 no request is sent (R-ER-13), and nothing is emitted.
+		const paused = pausedUntil(staticData);
+		if (paused !== undefined && now < paused) {
+			return null;
+		}
+
 		// At most one request in 10 minutes, counting failed requests too (R-TR-02). A clock that
 		// has gone back does not block polling.
 		if (staticData.lastRequestAt !== undefined) {
@@ -275,6 +287,7 @@ export class MetNorwayWeatherAlertTrigger implements INodeType {
 		// Stored before the request, so that a failed request also starts the 10 minutes (R-TR-02).
 		staticData.lastRequestAt = now;
 		const response = await request(path, contact, conditional, true);
+		recordOverload(staticData, url, response);
 
 		// 304: the feed has not changed since the stored answer, so nothing is new. Only the ids of
 		// that answer, the last full answer of the URL, are still in force; they count as seen now.
@@ -376,6 +389,24 @@ export class MetNorwayWeatherAlertTrigger implements INodeType {
 	}
 }
 
+/**
+ * Records what MET's overload signals ask for (R-ER-13, R-ER-14): a 429 pauses every request of the
+ * trigger for 10 minutes, and a 502, 503 or 504 holds back the URL for at least a minute. Both count
+ * from the receipt of the answer. A 403 sets nothing (R-ER-15).
+ */
+function recordOverload(staticData: TriggerStaticData, url: string, response: MetResponse): void {
+	if (response.statusCode === 429) {
+		pauseRequests(staticData, response.receivedAt + pauseMs);
+	}
+	if ([502, 503, 504].includes(response.statusCode)) {
+		holdUrl(staticData, url, {
+			until: response.receivedAt + holdMs,
+			now: response.receivedAt,
+			status: response.statusCode,
+		});
+	}
+}
+
 // The request function of a poll: one request, with the optional If-Modified-Since value.
 type Send = (options: IHttpRequestOptions) => Promise<IN8nHttpFullResponse>;
 
@@ -415,12 +446,24 @@ async function manualSample(
 	const path = alertExamplePath(language);
 	const url = normalisedUrl(path);
 	const stored = storedEntries(staticData).find((entry) => entry.url === url);
+	const hasStoredBody = stored !== undefined && stored.body !== null && stored.body !== undefined;
+	const paused = pausedUntil(staticData);
+	const pausedNow = paused !== undefined && now < paused;
 
 	let entry: StoredResponse;
 	let fromStore: boolean;
-	if (stored !== undefined && now < stored.nextAllowedAt) {
+	// During a pause (R-ER-13) or before the next allowed time (R-CA-06, R-CA-13) no request is sent.
+	// The stored sample is returned when there is one; otherwise the run is refused with the time.
+	if (stored !== undefined && hasStoredBody && (pausedNow || now < stored.nextAllowedAt)) {
 		entry = stored;
 		fromStore = true;
+	} else if (pausedNow && paused !== undefined) {
+		throw new NodeOperationError(node, `Requests to MET Norway are paused until ${allowedAtText(paused)}`);
+	} else if (stored !== undefined && now < stored.nextAllowedAt) {
+		throw new NodeOperationError(
+			node,
+			`MET Norway allows this request again at ${allowedAtText(stored.nextAllowedAt)}`,
+		);
 	} else {
 		const conditional =
 			stored !== undefined && stored.status !== 203 && stored.lastModified !== null
@@ -429,6 +472,7 @@ async function manualSample(
 		const contact = await getContact(context);
 		const request = createSpacedRequest(send);
 		const response = await request(path, contact, conditional, true);
+		recordOverload(staticData, url, response);
 		if (stored !== undefined && conditional !== undefined && response.statusCode === 304) {
 			entry = revalidatedEntry(stored, {
 				headers: response.headers,
