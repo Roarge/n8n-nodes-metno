@@ -26,7 +26,14 @@ import {
 	airQualityQuery,
 	simplifyAirQuality,
 } from './airQuality';
-import { statusError, stopsRequests, unreadableResponseError, unrecognisedPathError } from './errors';
+import {
+	pausedError,
+	repeatTooSoonError,
+	statusError,
+	stopsRequests,
+	unreadableResponseError,
+	unrecognisedPathError,
+} from './errors';
 import { prepareCoordinates } from './coordinates';
 import { prepareDate } from './date';
 import { credentialType, getContact } from './credential';
@@ -45,10 +52,17 @@ import {
 	alertMinimumMs,
 	entryFor,
 	forecastMinimumMs,
+	holdUrl,
+	nextAllowedFor,
 	normalisedUrl,
+	pauseAfter429Ms,
+	pauseNode,
+	pausedUntil,
 	revalidatedEntry,
-	storedEntries,
+	serverFaultHoldMs,
+	storedEntry,
 	storeResponse,
+	touchStored,
 	type StoredResponse,
 } from './store';
 
@@ -74,6 +88,9 @@ const outputOperations = ['get', 'getMany', 'getExamples', 'sun', 'moon'];
 // Successful statuses whose HTML answer is refused, not read as data (R-ER-08). 204 is included
 // because R-ER-08 names it.
 const htmlStatuses = [200, 203, 204];
+
+// Statuses that say MET is overloaded or down: the URL rests for at least 60 seconds (R-ER-14).
+const serverFaultStatuses = [502, 503, 504];
 
 // The item that Continue On Fail gives for an error, paired with its input item (R-ER-11).
 function errorItem(error: Error, itemIndex: number): INodeExecutionData {
@@ -988,6 +1005,9 @@ export class MetNorwayWeather implements INodeType {
 				options,
 			) as Promise<IN8nHttpFullResponse>;
 		const request = createSpacedRequest(send);
+		// The answers of this execution by normalised URL. An item for a URL that was already answered
+		// gets that answer, with no request (R-CA-14, ROA-28).
+		const answered = new Map<string, Answer>();
 
 		for (let itemIndex = 0; itemIndex < items.length; itemIndex++) {
 			if (stopped !== undefined) {
@@ -1199,12 +1219,43 @@ export class MetNorwayWeather implements INodeType {
 				];
 			};
 
+			const staticData = this.getWorkflowStaticData('node') as Record<string, unknown>;
+			const earlier = answered.get(url);
+			if (earlier !== undefined) {
+				returnData.push(...itemsOf(earlier));
+				continue;
+			}
+
 			// The stored entry of this URL, if the node has one (R-CA-01). A repeat before its next allowed
-			// time is answered from the store, and no request is sent (R-CA-06).
-			const stored = storedEntries(this.getWorkflowStaticData('node')).find((entry) => entry.url === url);
+			// time is answered from the store, and no request is sent (R-CA-06). After a 429 the stored body
+			// is still answered during the pause (R-ER-13, ROA-28).
+			const now = Date.now();
+			const paused = (pausedUntil(staticData) ?? 0) > now;
+			const stored = storedEntry(staticData, url);
 			// A stored CAP file is used whatever its Expires, as CAP files never change (R-CA-10).
-			if (stored !== undefined && (capRequest || Date.now() < stored.nextAllowedAt)) {
-				returnData.push(...itemsOf(servedAnswer(stored, product)));
+			if (stored !== undefined && (capRequest || now < stored.nextAllowedAt || paused)) {
+				touchStored(staticData, url);
+				const served = servedAnswer(stored, product);
+				answered.set(url, served);
+				returnData.push(...itemsOf(served));
+				continue;
+			}
+			// Without a body, the time kept for the URL and the pause decide whether a request is sent.
+			if (paused) {
+				const error = pausedError(node, pausedUntil(staticData) ?? now, itemIndex);
+				if (!this.continueOnFail()) {
+					throw error;
+				}
+				returnData.push(errorItem(error, itemIndex));
+				continue;
+			}
+			const allowedAt = nextAllowedFor(staticData, url);
+			if (stored === undefined && allowedAt !== undefined && now < allowedAt) {
+				const error = repeatTooSoonError(node, allowedAt, itemIndex);
+				if (!this.continueOnFail()) {
+					throw error;
+				}
+				returnData.push(errorItem(error, itemIndex));
 				continue;
 			}
 
@@ -1235,12 +1286,20 @@ export class MetNorwayWeather implements INodeType {
 					receivedAt: response.receivedAt,
 					minimumMs,
 				});
-				storeResponse(this.getWorkflowStaticData('node') as Record<string, unknown>, revalidated);
-				returnData.push(...itemsOf(servedAnswer(revalidated, product)));
+				storeResponse(staticData, revalidated);
+				const served = servedAnswer(revalidated, product);
+				answered.set(url, served);
+				returnData.push(...itemsOf(served));
 				continue;
 			}
 
 			if (!bodyStatuses.includes(response.statusCode)) {
+				// MET asks for a pause after 429, and holds back the URL after 502, 503 or 504 (R-ER-13, R-ER-14).
+				if (response.statusCode === 429) {
+					pauseNode(staticData, response.receivedAt + pauseAfter429Ms);
+				} else if (serverFaultStatuses.includes(response.statusCode)) {
+					holdUrl(staticData, url, response.receivedAt + serverFaultHoldMs);
+				}
 				const area =
 					resource === 'sunAndMoon'
 						? { resource: 'Sun and Moon' }
@@ -1312,7 +1371,7 @@ export class MetNorwayWeather implements INodeType {
 				!capRequest || ((response.statusCode === 200 || response.statusCode === 203) && response.body !== '');
 			if (storable) {
 				storeResponse(
-					this.getWorkflowStaticData('node') as Record<string, unknown>,
+					staticData,
 					entryFor({
 						url,
 						body: response.body,
@@ -1320,6 +1379,7 @@ export class MetNorwayWeather implements INodeType {
 						headers: response.headers,
 						receivedAt: response.receivedAt,
 						minimumMs,
+						lastToEvict: capRequest,
 					}),
 				);
 			}
@@ -1328,20 +1388,20 @@ export class MetNorwayWeather implements INodeType {
 			// Forecast item gets the same source as the Forecast items (R-OUT-04), and so does a Tide
 			// item, with the product tidalwater/1.1. Weather Alert and Nowcast items name their products
 			// metalerts/2.0 and nowcast/2.0 (ROA-69). Sun and Moon items name sunrise/3.0 (ROA-70).
-			returnData.push(
-				...itemsOf({
-					statusCode: response.statusCode,
-					body: response.body,
-					source:
-						product === undefined
-							? creditSource
-							: buildSource({
-									receivedAt: response.receivedAt,
-									headers: response.headers,
-									product,
-								}),
-				}),
-			);
+			const fresh: Answer = {
+				statusCode: response.statusCode,
+				body: response.body,
+				source:
+					product === undefined
+						? creditSource
+						: buildSource({
+								receivedAt: response.receivedAt,
+								headers: response.headers,
+								product,
+							}),
+			};
+			answered.set(url, fresh);
+			returnData.push(...itemsOf(fresh));
 		}
 
 		return [returnData];

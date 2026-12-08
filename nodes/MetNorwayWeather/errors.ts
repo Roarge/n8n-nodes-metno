@@ -141,3 +141,28 @@ function headerText(headers: Record<string, unknown>, name: string): string {
 	const value = key === undefined ? undefined : headers[key];
 	return typeof value === 'string' ? value.trim() : '';
 }
+
+// An instant as the messages write it, such as 2026-12-03T12:30:00Z (ROA-28).
+function instantText(ms: number): string {
+	return new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z');
+}
+
+/**
+ * The input error for a request that comes before the time MET allows it, when no body is kept
+ * for it (R-CA-06, ROA-28). It says when the request is allowed again.
+ */
+export function repeatTooSoonError(node: INode, allowedAt: number, itemIndex?: number): NodeOperationError {
+	return new NodeOperationError(node, `MET Norway allows this request again at ${instantText(allowedAt)}`, {
+		itemIndex,
+	});
+}
+
+/**
+ * The input error for a request that comes while the node is paused after a 429 (R-ER-13, ROA-28),
+ * when no body is kept for it.
+ */
+export function pausedError(node: INode, pausedAt: number, itemIndex?: number): NodeOperationError {
+	return new NodeOperationError(node, `Requests to MET Norway are paused until ${instantText(pausedAt)}`, {
+		itemIndex,
+	});
+}

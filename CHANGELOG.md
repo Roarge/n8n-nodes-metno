@@ -65,3 +65,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Weather Alert has the operation Get, with the action "Get a weather alert by ID". Its parameter Alert ID or URL takes an alert id or the CAP URL that Get Many gives as capUrl, and fetches the CAP file of that alert (R-AL-07). An id with characters other than letters, digits, `.`, `-` and `_` is refused before any request.
 - Weather Alert Get with Output Simplified gives one item with identifier, sent, status, msgType, an info list (language, event, severity, certainty, onset, expires, headline and areaDesc for each block) and xml, the whole CAP file (R-AL-08, R-AL-09). Raw output gives the XML as a string.
 - A CAP file that has been fetched is kept and reused without a request, whatever its Expires, as CAP files never change (R-CA-10). An answer that is not a CAP file gives the unreadable-response error, and is not kept (R-ER-09, R-CA-11).
+- The store keeps at most 20 bodies, and their total size is at most 1 MB. A body over 512 kB is not kept. The least recently used body goes first, and a CAP file goes only when no other body is left (R-CA-12).
+- The node keeps the next allowed time of up to 200 URLs, even when their bodies are not kept, so a repeat too early says when it is allowed again: "MET Norway allows this request again at <time>" (R-CA-13).
+- Items for the same normalised URL within one execution share one request, also when the body is not kept (R-CA-14).
+- After 502, 503 or 504 a URL rests for at least 60 seconds, and a stored body is still served meanwhile (R-ER-14).
+- After 429 the node sends no request for 10 minutes, across executions. A stored body is still served, and other URLs get "Requests to MET Norway are paused until <time>" (R-ER-13).
+- After 403 the node sets no pause, so the operator can try again at once (R-ER-15).
