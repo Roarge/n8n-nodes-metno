@@ -128,3 +128,34 @@ describe('sunMoonItemSource', () => {
 		});
 	});
 });
+
+describe('sunMoonItemSource and oceanItemSource with the item held', () => {
+	const note =
+		'Values in the derived fields are computed by n8n-nodes-metno and are not the responsibility of MET Norway.';
+
+	it('names timeUtc only when the item holds it (R-OUT-03, R-OUT-06)', async () => {
+		const module = (await import(sourceModule)) as {
+			sunMoonItemSource: (source: Record<string, unknown>, item?: Record<string, unknown>) => Record<string, unknown>;
+		};
+		const source = { product: 'sunrise/3.0', attribution: 'Data from MET Norway' };
+		expect(module.sunMoonItemSource(source, { event: 'sunrise', time: '2026-12-04T09:22+01:00' })).toStrictEqual(source);
+		expect(module.sunMoonItemSource(source, { event: 'sunrise', timeUtc: '2026-12-04T08:22:00Z' })).toStrictEqual({
+			...source,
+			derived: ['timeUtc'],
+			derivedNote: note,
+		});
+	});
+
+	it('names snapped only when the item holds it (R-OUT-03, R-OUT-06)', async () => {
+		const module = (await import(sourceModule)) as {
+			oceanItemSource: (source: Record<string, unknown>, item?: Record<string, unknown>) => Record<string, unknown>;
+		};
+		const source = { product: 'oceanforecast/2.0' };
+		expect(module.oceanItemSource(source, { sea_water_temperature: 9.4 })).toStrictEqual(source);
+		expect(module.oceanItemSource(source, { snapped: false })).toStrictEqual({
+			...source,
+			derived: ['snapped'],
+			derivedNote: note,
+		});
+	});
+});

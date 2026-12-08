@@ -1172,21 +1172,22 @@ export class MetNorwayWeather implements INodeType {
 					}
 					// A Sun or Moon item holds the derived timeUtc, so its source names it, and an Ocean
 					// Forecast item names the derived snapped (R-OUT-06).
-					const itemSource = withStatusWarning(
-						resource === 'sunAndMoon'
-							? sunMoonItemSource(answer.source)
-							: resource === 'oceanForecast'
-								? oceanItemSource(answer.source)
-								: answer.source,
-						answer.statusCode,
-					);
-					return simplify(answer.body).map((item) => ({
-						json: {
-							...(output === 'selectedFields' ? pickFields(item, names) : item),
-							source: structuredClone(itemSource),
-						},
-						pairedItem: { item: itemIndex },
-					}));
+					// Under Selected Fields the derived fields named are only those the item still holds.
+					return simplify(answer.body).map((item) => {
+						const json = output === 'selectedFields' ? pickFields(item, names) : item;
+						const itemSource = withStatusWarning(
+							resource === 'sunAndMoon'
+								? sunMoonItemSource(answer.source, json)
+								: resource === 'oceanForecast'
+									? oceanItemSource(answer.source, json)
+									: answer.source,
+							answer.statusCode,
+						);
+						return {
+							json: { ...json, source: structuredClone(itemSource) },
+							pairedItem: { item: itemIndex },
+						};
+					});
 				}
 				return [
 					{
