@@ -261,8 +261,9 @@ export class MetNorwayWeatherAlertTrigger implements INodeType {
 		staticData.lastRequestAt = now;
 		const response = await request(path, contact, conditional);
 
-		// 304: the feed has not changed since the stored answer, so nothing is new. Its ids are still
-		// in force, so they count as seen now (docs/decisions/ROA-34.md).
+		// 304: the feed has not changed since the stored answer, so nothing is new. The ids of that
+		// stored answer are still in force, so they count as seen now. Ids that had left the feed
+		// before it keep the time they were last in it (docs/decisions/ROA-81.md).
 		if (response.statusCode === 304 && conditional !== undefined && stored !== undefined) {
 			storeResponse(
 				staticData,
@@ -273,9 +274,13 @@ export class MetNorwayWeatherAlertTrigger implements INodeType {
 				}),
 			);
 			const seenHere = staticData.seenByUrl?.[url];
+			const storedAlerts = stored.body === '' ? [] : simplifyAlerts(stored.body, false);
 			if (seenHere !== undefined) {
-				for (const id of Object.keys(seenHere)) {
-					seenHere[id] = now;
+				for (const alert of storedAlerts) {
+					const id = String(alert.id);
+					if (hasOwn(seenHere, id)) {
+						seenHere[id] = now;
+					}
 				}
 			}
 			return null;
