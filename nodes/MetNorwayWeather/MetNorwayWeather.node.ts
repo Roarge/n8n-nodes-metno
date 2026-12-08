@@ -681,7 +681,7 @@ export class MetNorwayWeather implements INodeType {
 				],
 				default: 'simplified',
 				description:
-						'The form of the output items, e.g. Simplified. Forecast, Nowcast and Subseasonal Forecast: wind direction is the direction the wind is coming from, in degrees. Nowcast: precipitation values come from radar, so they depend on radar coverage, and a missing value means MET gave none, not zero. Ocean Forecast: wave direction is the direction the waves are coming from, and current direction is the direction the current is moving towards. Other resources do not use these directions.',
+						'The form of the output items, e.g. Simplified. Forecast and Nowcast: wind direction is the direction the wind is coming from, in degrees. Subseasonal Forecast gives no wind direction. Nowcast: precipitation values come from radar, so they depend on radar coverage, and a missing value means MET gave none, not zero. Ocean Forecast: wave direction is the direction the waves are coming from, and current direction is the direction the current is moving towards. Other resources do not use these directions.',
 			},
 			{
 				displayName: 'Fields',
@@ -811,7 +811,7 @@ export class MetNorwayWeather implements INodeType {
 				displayName: 'Offset',
 				placeholder: 'e.g. +01:00',
 				description:
-					'The offset from GMT of the times in the answer, as +hh:mm or -hh:mm, e.g. +01:00. Leave empty to send no offset.',
+					'The offset from GMT of the times in the answer, as +HH:MM or -HH:MM, e.g. +01:00. Leave empty to send no offset.',
 				name: 'offset',
 				type: 'string',
 				displayOptions: {
@@ -993,7 +993,7 @@ export class MetNorwayWeather implements INodeType {
 					},
 				],
 				default: '',
-				description: 'The colour of the alert in the risk matrix, e.g. Red. Leave empty for every colour.',
+				description: 'The colour of the alert in the risk matrix, e.g. Red. Choose Any for every colour.',
 			},
 		],
 	};
