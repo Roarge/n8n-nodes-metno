@@ -1296,8 +1296,8 @@ export class MetNorwayWeather implements INodeType {
 			}
 
 			// A Tide body that cannot be read is an error in both outputs, never numbers from the wrong
-			// columns (R-TD-05, R-ER-09).
-			if (resource === 'tide' && readTideTable(response.body) === undefined) {
+			// columns (R-TD-05, R-ER-09). An empty body holds no table and gives no items instead (R-OUT-10).
+			if (resource === 'tide' && response.body !== '' && readTideTable(response.body) === undefined) {
 				const error = unreadableError(node, itemIndex);
 				if (!this.continueOnFail()) {
 					throw error;
