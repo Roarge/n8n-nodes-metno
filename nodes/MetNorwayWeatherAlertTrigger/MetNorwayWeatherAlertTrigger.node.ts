@@ -465,8 +465,10 @@ async function manualSample(
 			`MET Norway allows this request again at ${allowedAtText(stored.nextAllowedAt)}`,
 		);
 	} else {
+		// Only an entry that still holds its body can answer a 304 (R-CA-07, R-CA-08). Without a body the
+		// request is sent in full, so MET answers with the example and the body is stored again.
 		const conditional =
-			stored !== undefined && stored.status !== 203 && stored.lastModified !== null
+			stored !== undefined && hasStoredBody && stored.status !== 203 && stored.lastModified !== null
 				? stored.lastModified
 				: undefined;
 		const contact = await getContact(context);
