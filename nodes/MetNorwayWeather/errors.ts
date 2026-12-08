@@ -14,7 +14,7 @@ export function unrecognisedPathError(node: INode, itemIndex?: number): NodeOper
 	return new NodeOperationError(node, 'MET Norway does not recognise the request path', {
 		description:
 			'The node asked MET Norway for a path that MET does not serve, or MET sent a redirect or a web page instead of data. ' +
-			'Update the n8n-nodes-metno package to its latest version. If the problem remains, MET Norway may have changed its API.',
+			'Update the n8n-nodes-metno package to its latest version. If MET Norway still does not recognise the path, it may have changed its API.',
 		failure: { cause: 'configuration-invalid' },
 		itemIndex,
 	});

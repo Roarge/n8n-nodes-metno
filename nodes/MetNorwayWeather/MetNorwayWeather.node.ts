@@ -176,7 +176,8 @@ export class MetNorwayWeather implements INodeType {
 		group: ['transform'],
 		version: 1,
 		subtitle: '={{ $parameter["operation"] + ": " + $parameter["resource"] }}',
-		description: 'Get weather data from MET Norway Weather API',
+		description:
+				'Get weather data from MET Norway Weather API. Coordinates are in decimal degrees. The node cannot look up a place name, so give coordinates.',
 		defaults: {
 			name: 'MET Norway Weather',
 		},
@@ -251,7 +252,7 @@ export class MetNorwayWeather implements INodeType {
 						value: 'get',
 						action: 'Get an air quality forecast for a location',
 						description:
-							'Get the hourly and daily air quality forecast for Norway, by coordinates or by station. MET states that the availability and content of this product may change without notice.',
+							'Get the hourly and daily air quality forecast for Norway, by coordinates or by station. Location names and paths in the answer are Norwegian, passed on as MET wrote them, e.g. Vaskerelven. MET states that the availability and content of this product may change without notice.',
 					},
 				],
 				default: 'get',
@@ -279,7 +280,8 @@ export class MetNorwayWeather implements INodeType {
 					},
 				],
 				default: 'coordinates',
-				description: 'Whether to ask for a point by its coordinates or for a station',
+				description:
+						'How to ask for the location: Coordinates for a point in Norway, e.g. Latitude 60.3913 and Longitude 5.3221, or Station for a station code',
 			},
 			{
 				displayName: 'Area Class',
@@ -294,28 +296,29 @@ export class MetNorwayWeather implements INodeType {
 				},
 				options: [
 					{
-						name: 'Grunnkrets',
+						name: 'Basic Statistical Unit',
 						value: 'grunnkrets',
-						description: 'The smallest statistical area, the default',
+						description: "The smallest statistical area, MET's grunnkrets, the default",
 					},
 					{
-						name: 'Fylke',
+						name: 'County',
 						value: 'fylke',
-						description: 'The county',
+						description: "MET's fylke, the county",
 					},
 					{
-						name: 'Kommune',
+						name: 'Municipality',
 						value: 'kommune',
-						description: 'The municipality',
+						description: "MET's kommune, the municipality",
 					},
 					{
-						name: 'Delomrade',
+						name: 'Subdistrict',
 						value: 'delomrade',
-						description: 'The part of a municipality',
+						description: "MET's delomrade, the part of a municipality",
 					},
 				],
 				default: 'grunnkrets',
-				description: 'The area class of the location that MET reports',
+				description:
+						'The area class of the location that MET reports, e.g. Basic Statistical Unit. The Norwegian word from MET is given in each option description.',
 			},
 			{
 				displayName: 'Station',
@@ -330,7 +333,7 @@ export class MetNorwayWeather implements INodeType {
 				},
 				default: '',
 				placeholder: 'e.g. ABC123',
-				description: 'The station code, sent to MET Norway as it is given',
+				description: 'The station code given by MET Norway, sent as it is given, e.g. ABC123',
 			},
 			{
 				displayName: 'Variable',
@@ -344,7 +347,8 @@ export class MetNorwayWeather implements INodeType {
 				},
 				default: '',
 				placeholder: 'e.g. no2_concentration',
-				description: 'A variable name to ask for only that variable. Leave empty to ask for all variables.',
+				description:
+						'A variable name to ask for only that variable, e.g. no2_concentration. Leave empty to ask for all variables.',
 			},
 			{
 				displayName: 'Operation',
@@ -537,9 +541,9 @@ export class MetNorwayWeather implements INodeType {
 					},
 				},
 				default: '',
-				placeholder: '2.49.0.1.578.0.261203220000.0847_1_0',
+				placeholder: 'e.g. 2.49.0.1.578.0.261203220000.0847_1_0',
 				description:
-					'The alert ID, or the CAP URL that Get Many gives as capUrl, from which the cap value is read',
+					'The alert ID, e.g. 2.49.0.1.578.0.261203220000.0847_1_0, or the CAP URL that Get Many gives as capUrl, from which the cap value is read',
 			},
 			{
 				displayName: 'Detail',
@@ -564,7 +568,8 @@ export class MetNorwayWeather implements INodeType {
 					},
 				],
 				default: 'compact',
-				description: 'Whether to request the compact or the complete forecast',
+				description:
+						'Whether to request the compact or the complete forecast, e.g. Compact for the shorter range. Wind direction is the direction the wind is coming from, in degrees: 270 is a westerly wind.',
 			},
 			{
 				displayName: 'Forecast Type',
@@ -585,7 +590,7 @@ export class MetNorwayWeather implements INodeType {
 					{
 						name: 'Land Overview',
 						value: 'landOverview',
-						description: 'The overview of the land forecast areas, in Norwegian',
+						description: 'The overview of the land forecast areas. The text is only in Norwegian.',
 					},
 					{
 						name: 'Sea',
@@ -600,11 +605,12 @@ export class MetNorwayWeather implements INodeType {
 					{
 						name: 'Severe Weather Outlook',
 						value: 'severeWeatherOutlook',
-						description: 'The outlook for severe weather',
+						description: 'The outlook for severe weather. MET does not say which language the text is in.',
 					},
 				],
 				default: 'landOverview',
-				description: 'Which of the written forecasts from MET to get',
+				description:
+						'Which of the written forecasts from MET to get, e.g. Land Overview. Coast and Sea text is in Norwegian when the Norwegian Language is chosen, and in English when the English Language is chosen.',
 			},
 			{
 				displayName: 'Language',
@@ -630,7 +636,7 @@ export class MetNorwayWeather implements INodeType {
 					},
 				],
 				default: 'en',
-				description: 'The language of the Coast or Sea forecast',
+				description: 'The language of the Coast or Sea forecast, e.g. English. Norwegian text is passed on as MET wrote it.',
 			},
 			{
 				displayName: 'Include Geometry',
@@ -643,7 +649,7 @@ export class MetNorwayWeather implements INodeType {
 					},
 				},
 				default: false,
-				description: 'Whether to add the geometry of each area to its simplified item',
+				description: 'Whether to add the geometry of each area to its simplified item, e.g. for drawing it on a map',
 			},
 			{
 				displayName: 'Output',
@@ -674,7 +680,8 @@ export class MetNorwayWeather implements INodeType {
 					},
 				],
 				default: 'simplified',
-				description: 'The form of the output items',
+				description:
+						'The form of the output items, e.g. Simplified. Forecast, Nowcast and Subseasonal Forecast: wind direction is the direction the wind is coming from, in degrees. Nowcast: precipitation values come from radar, so they depend on radar coverage, and a missing value means MET gave none, not zero. Ocean Forecast: wave direction is the direction the waves are coming from, and current direction is the direction the current is moving towards. Other resources do not use these directions.',
 			},
 			{
 				displayName: 'Fields',
@@ -690,10 +697,13 @@ export class MetNorwayWeather implements INodeType {
 				default: '',
 				placeholder: 'e.g. air_temperature, next_1_hours_precipitation_amount',
 				description:
-					'The names of the simplified fields to keep, separated by commas. A name that an item does not have is left out of it.',
+					'The names of the simplified fields to keep, separated by commas, e.g. air_temperature. A name that an item does not have is left out of it.',
 			},
 			{
 				displayName: 'Harbour',
+				placeholder: 'e.g. Bergen',
+				description:
+					'The harbour to get the tide forecast for, as MET names it, e.g. Bergen. Upper and lower case are both accepted.',
 				name: 'harbour',
 				type: 'string',
 				required: true,
@@ -718,7 +728,7 @@ export class MetNorwayWeather implements INodeType {
 				},
 				default: '',
 				placeholder: 'e.g. 60.3913',
-				description: 'Latitude in decimal degrees, from -90 to 90, rounded to four decimals',
+				description: 'Latitude in decimal degrees, from -90 to 90, rounded to four decimals, e.g. 60.3913. The node cannot look up a place name, so give coordinates.',
 			},
 			{
 				displayName: 'Longitude',
@@ -733,7 +743,7 @@ export class MetNorwayWeather implements INodeType {
 				},
 				default: '',
 				placeholder: 'e.g. 5.3221',
-				description: 'Longitude in decimal degrees, from -180 to 180, rounded to four decimals',
+				description: 'Longitude in decimal degrees, from -180 to 180, rounded to four decimals, e.g. 5.3221. The node cannot look up a place name, so give coordinates.',
 			},
 			{
 				displayName: 'Latitude',
@@ -749,7 +759,7 @@ export class MetNorwayWeather implements INodeType {
 				},
 				default: '',
 				placeholder: 'e.g. 60.3913',
-				description: 'Latitude in decimal degrees, from -90 to 90, rounded to four decimals',
+				description: 'Latitude in decimal degrees, from -90 to 90, rounded to four decimals, e.g. 60.3913. The node cannot look up a place name, so give coordinates.',
 			},
 			{
 				displayName: 'Longitude',
@@ -765,7 +775,7 @@ export class MetNorwayWeather implements INodeType {
 				},
 				default: '',
 				placeholder: 'e.g. 5.3221',
-				description: 'Longitude in decimal degrees, from -180 to 180, rounded to four decimals',
+				description: 'Longitude in decimal degrees, from -180 to 180, rounded to four decimals, e.g. 5.3221. The node cannot look up a place name, so give coordinates.',
 			},
 			{
 				displayName: 'Altitude',
@@ -780,10 +790,13 @@ export class MetNorwayWeather implements INodeType {
 				default: '',
 				placeholder: 'e.g. 12',
 				description:
-					'Altitude in metres, rounded to whole metres. Leave empty to send no altitude.',
+					'Altitude in metres, rounded to whole metres, e.g. 12. Leave empty to send no altitude.',
 			},
 			{
 				displayName: 'Date',
+				placeholder: 'e.g. 2026-12-04',
+				description:
+					'The day of the events as YYYY-MM-DD, e.g. 2026-12-04. Leave empty to send no date.',
 				name: 'date',
 				type: 'string',
 				displayOptions: {
@@ -796,6 +809,9 @@ export class MetNorwayWeather implements INodeType {
 			},
 			{
 				displayName: 'Offset',
+				placeholder: 'e.g. +01:00',
+				description:
+					'The offset from GMT of the times in the answer, as +hh:mm or -hh:mm, e.g. +01:00. Leave empty to send no offset.',
 				name: 'offset',
 				type: 'string',
 				displayOptions: {
@@ -818,7 +834,7 @@ export class MetNorwayWeather implements INodeType {
 				},
 				default: false,
 				description:
-					'Whether to add the geometry of each alert to its simplified item. Geometries are large.',
+					'Whether to add the geometry of each alert to its simplified item, e.g. for a map. Geometries are large.',
 			},
 			{
 				displayName: 'Language',
@@ -834,15 +850,17 @@ export class MetNorwayWeather implements INodeType {
 					{
 						name: 'English',
 						value: 'en',
+						description: 'The alert text in English',
 					},
 					{
 						name: 'Norwegian',
 						value: 'no',
+						description: 'The alert text in Norwegian, passed on as MET wrote it',
 					},
 				],
 				default: 'en',
 				description:
-					'The language of the alert text. English text spells Norwegian letters out, so Frøya is written Froeya and Rørvik is written Roervik. Search English text for the spelling MET uses there.',
+					'The language of the alert text, e.g. English. English text spells Norwegian letters out, so Frøya is written Froeya and Rørvik is written Roervik. Search English text for the spelling MET uses there.',
 			},
 			{
 				displayName: 'Event',
@@ -856,7 +874,7 @@ export class MetNorwayWeather implements INodeType {
 				},
 				default: '',
 				placeholder: 'e.g. gale',
-				description: 'The event name MET gives the alert, such as gale. Leave empty for every event.',
+				description: 'The event name MET gives the alert, e.g. gale. Leave empty for every event.',
 			},
 			{
 				displayName: 'Incident Name',
@@ -870,7 +888,7 @@ export class MetNorwayWeather implements INodeType {
 				},
 				default: '',
 				placeholder: 'e.g. storm1',
-				description: 'The incident name MET gives the alert. Leave empty for every incident.',
+				description: 'The incident name MET gives the alert, e.g. storm1. Leave empty for every incident.',
 			},
 			{
 				displayName: 'Geographic Domain',
@@ -898,7 +916,7 @@ export class MetNorwayWeather implements INodeType {
 					},
 				],
 				default: '',
-				description: 'The area of the alerts',
+				description: 'The area of the alerts, e.g. Marine. Any gives both land and marine alerts.',
 			},
 			{
 				displayName: 'County',
@@ -928,7 +946,7 @@ export class MetNorwayWeather implements INodeType {
 				default: '',
 				placeholder: 'e.g. 60.3913',
 				description:
-					'Latitude in decimal degrees, from -90 to 90, rounded to four decimals. Give Longitude with it.',
+					'Latitude in decimal degrees, from -90 to 90, rounded to four decimals, e.g. 60.3913. The node cannot look up a place name, so give coordinates. Give Longitude with it.',
 			},
 			{
 				displayName: 'Longitude',
@@ -943,7 +961,7 @@ export class MetNorwayWeather implements INodeType {
 				default: '',
 				placeholder: 'e.g. 5.3221',
 				description:
-					'Longitude in decimal degrees, from -180 to 180, rounded to four decimals. Give Latitude with it.',
+					'Longitude in decimal degrees, from -180 to 180, rounded to four decimals, e.g. 5.3221. The node cannot look up a place name, so give coordinates. Give Latitude with it.',
 			},
 			{
 				displayName: 'Risk Matrix Colour',
@@ -975,7 +993,7 @@ export class MetNorwayWeather implements INodeType {
 					},
 				],
 				default: '',
-				description: 'The colour of the alert in the risk matrix. Leave empty for every colour.',
+				description: 'The colour of the alert in the risk matrix, e.g. Red. Leave empty for every colour.',
 			},
 		],
 	};
