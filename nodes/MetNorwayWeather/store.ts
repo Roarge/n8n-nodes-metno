@@ -326,6 +326,48 @@ export function holdUrl(
 	staticData[storeKey] = responses;
 }
 
+/**
+ * Sets the next allowed time of a URL after a 204 (ROA-89, docs/decisions/ROA-89.md): the time is
+ * computed as R-CA-03 gives it for an answer received now, from the Expires and Date of the 204 and
+ * never earlier than the product minimum and the floor. A stored entry keeps its body, status,
+ * Last-Modified and the rest of its fields, and only its next allowed time changes. A URL with no
+ * entry gets one with no body, which keeps the timing, as after a 502 (R-ER-14).
+ */
+export function noContentAnswer(
+	staticData: Record<string, unknown>,
+	url: string,
+	options: { headers: Record<string, unknown>; receivedAt: number; minimumMs: number },
+): void {
+	const responses = responsesOf(staticData);
+	const nextAllowedAt = nextAllowedTime({
+		receivedAt: options.receivedAt,
+		expires: rawHeader(options.headers, 'expires'),
+		date: rawHeader(options.headers, 'date'),
+		minimumMs: options.minimumMs,
+	});
+	const current = responses[url];
+	if (current !== undefined) {
+		current.nextAllowedAt = nextAllowedAt;
+	} else {
+		responses[url] = {
+			url,
+			body: null,
+			status: 204,
+			lastModified: null,
+			expires: null,
+			date: null,
+			fetchedAt: options.receivedAt,
+			receivedAt: options.receivedAt,
+			revalidatedAt: null,
+			nextAllowedAt,
+			usedAt: options.receivedAt,
+			bodyBytes: 0,
+		};
+	}
+	enforceLimits(responses);
+	staticData[storeKey] = responses;
+}
+
 /** Marks the stored body of a URL as used at `now`, so that it is removed after the others (R-CA-12). */
 export function touchStored(staticData: Record<string, unknown>, url: string, now: number): void {
 	const entry = responsesOf(staticData)[url];
