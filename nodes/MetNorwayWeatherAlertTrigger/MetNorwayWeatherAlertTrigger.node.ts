@@ -19,7 +19,7 @@ import { alertCurrentPath, alertExamplePath, alertsProduct, simplifyAlerts } fro
 import { buildSource, withStatusWarning } from '../MetNorwayWeather/source';
 import { credentialType, getContact } from '../MetNorwayWeather/credential';
 import { statusError, unreadableResponseError, unrecognisedPathError } from '../MetNorwayWeather/errors';
-import { createSpacedRequest, type MetResponse } from '../MetNorwayWeather/transport';
+import { createSpacedRequest, UnsupportedEncodingError, type MetResponse } from '../MetNorwayWeather/transport';
 import {
 	alertMinimumMs,
 	allowedAtText,
@@ -286,8 +286,9 @@ export class MetNorwayWeatherAlertTrigger implements INodeType {
 
 		// Stored before the request, so that a failed request also starts the 10 minutes (R-TR-02).
 		staticData.lastRequestAt = now;
-		const response = await request(path, contact, conditional, true);
+		const response = await answerOf(request, path, contact, conditional);
 		recordOverload(staticData, url, response);
+		throwForUndecodable(response);
 
 		// 304: the feed has not changed since the stored answer, so nothing is new. Only the ids of
 		// that answer, the last full answer of the URL, are still in force; they count as seen now.
@@ -409,6 +410,41 @@ function recordOverload(staticData: TriggerStaticData, url: string, response: Me
 
 // The request function of a poll: one request, with the optional If-Modified-Since value.
 type Send = (options: IHttpRequestOptions) => Promise<IN8nHttpFullResponse>;
+type Request = ReturnType<typeof createSpacedRequest>;
+
+/**
+ * The answer to one request. An answer whose body has a Content-Encoding the node does not decode
+ * is still an answer with a status (ROA-99, as ROA-97 gives the Weather node): it is returned with
+ * that status and the error it raised, so that the overload signals are recorded for it before the
+ * error is thrown (R-ER-13, R-ER-14).
+ */
+async function answerOf(
+	request: Request,
+	path: string,
+	contact: string,
+	conditional: string | undefined,
+): Promise<MetResponse> {
+	return request(path, contact, conditional, true).catch((error: unknown) => {
+		// Any other failure of the request is passed on as it was raised.
+		if (!(error instanceof UnsupportedEncodingError)) {
+			return Promise.reject(error);
+		}
+		return {
+			statusCode: error.statusCode,
+			headers: error.headers,
+			body: '',
+			receivedAt: error.receivedAt,
+			undecodable: error,
+		};
+	});
+}
+
+// Throws the error of an answer that could not be decoded, once its overload signals are recorded.
+function throwForUndecodable(response: MetResponse): void {
+	if (response.undecodable !== undefined) {
+		throw response.undecodable;
+	}
+}
 
 // Statuses whose HTML page is given as a success (R-ER-08). A failing status with an HTML body is
 // reported by its status instead.
@@ -473,8 +509,9 @@ async function manualSample(
 				: undefined;
 		const contact = await getContact(context);
 		const request = createSpacedRequest(send);
-		const response = await request(path, contact, conditional, true);
+		const response = await answerOf(request, path, contact, conditional);
 		recordOverload(staticData, url, response);
+		throwForUndecodable(response);
 		if (stored !== undefined && conditional !== undefined && response.statusCode === 304) {
 			entry = revalidatedEntry(stored, {
 				headers: response.headers,
