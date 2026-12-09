@@ -1053,8 +1053,9 @@ export class MetNorwayWeather implements INodeType {
 				if (capRequest) {
 					// Get asks for one CAP file (R-AL-07). Simplified output gives one item with its fields
 					// and the whole XML (R-AL-08).
+					// Get names no product minimum in R-CA-04 or R-CA-05, so its minimum stays zero (R-CA-03):
+					// its next allowed time is Expires, with the five-minute floor only.
 					path = capPath(this, node, itemIndex);
-					minimumMs = alertMinimumMs;
 					simplify = (body) => {
 						const item = readCap(body);
 						return item === undefined ? [] : [item];
