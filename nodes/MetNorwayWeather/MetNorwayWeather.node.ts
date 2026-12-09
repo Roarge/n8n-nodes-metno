@@ -49,6 +49,7 @@ import {
 	forecastMinimumMs,
 	holdMs,
 	holdUrl,
+	noContentAnswer,
 	normalisedUrl,
 	pauseMs,
 	pauseRequests,
@@ -1495,6 +1496,15 @@ export class MetNorwayWeather implements INodeType {
 			// A 204 has no body and replaces nothing: the stored entry of its URL is left as it was, with its
 			// body, status and Last-Modified (R-CA-11, R-CA-07). A CAP file is stored only as a 200 or 203
 			// with a body, so an empty answer is never reused (R-CA-11).
+			// A 204 sets the next allowed time of its URL and nothing else (ROA-89), so the URL is not asked
+			// again before the time R-CA-03 gives it.
+			if (response.statusCode === 204 && !reused) {
+				noContentAnswer(this.getWorkflowStaticData('node') as Record<string, unknown>, url, {
+					headers: response.headers,
+					receivedAt: response.receivedAt,
+					minimumMs,
+				});
+			}
 			const storable =
 				response.statusCode !== 204 &&
 				(!capRequest || ((response.statusCode === 200 || response.statusCode === 203) && response.body !== ''));
