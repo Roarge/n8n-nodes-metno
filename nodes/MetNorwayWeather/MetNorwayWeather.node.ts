@@ -1016,6 +1016,9 @@ export class MetNorwayWeather implements INodeType {
 		// The answer to each URL asked in this execution, whatever its status, so that a later item
 		// with the same URL shares it and sends no request of its own (R-CA-14).
 		const answers = new Map<string, MetResponse>();
+		// The network failure of each URL asked in this execution, so that a later item with the same URL
+		// sends no request either and gives the same error (R-CA-14, R-ER-11).
+		const failures = new Map<string, { error: unknown }>();
 
 		for (let itemIndex = 0; itemIndex < items.length; itemIndex++) {
 			if (stopped !== undefined) {
@@ -1025,10 +1028,12 @@ export class MetNorwayWeather implements INodeType {
 
 			// The Contact is checked before every request (R-ID-07).
 			const contact = await getContact(this);
-			const resource = String(this.getNodeParameter('resource', itemIndex, 'forecast'));
-			const output = String(this.getNodeParameter('output', itemIndex, 'simplified'));
+			let resource = 'forecast';
+			let output = 'simplified';
 			// The names of Selected Fields, read only when that output is chosen (R-OUT-03).
-			const names = output === 'selectedFields' ? fieldNames(String(this.getNodeParameter('fields', itemIndex, ''))) : [];
+			let names: string[] = [];
+			// Whether the answer is a CAP file, as Weather Alert Get asks for one (R-AL-07).
+			let capRequest = false;
 			// Latitude and Longitude are read only by the resources that take them.
 			const coordinatesOf = () =>
 				prepareCoordinates(
@@ -1036,10 +1041,6 @@ export class MetNorwayWeather implements INodeType {
 					this.getNodeParameter('latitude', itemIndex) as string,
 					this.getNodeParameter('longitude', itemIndex) as string,
 				);
-
-			// The operation of Weather Alert, which decides whether the answer is a CAP file (R-AL-07).
-			const alertOperation = String(this.getNodeParameter('operation', itemIndex, 'getAll'));
-			const capRequest = resource === 'weatherAlert' && alertOperation === 'get';
 
 			let path = '';
 			let simplify: (body: unknown) => IDataObject[];
@@ -1050,6 +1051,15 @@ export class MetNorwayWeather implements INodeType {
 			// The values are read and checked before any request. A refused value gives an error item with
 			// Continue On Fail, as an answer that fails does (R-ER-11, ROA-71).
 			try {
+				// The parameters that choose the request and the items are read inside the try statement, so an
+				// expression that cannot be resolved gives an error item as the other refusals do (ROA-101).
+				resource = String(this.getNodeParameter('resource', itemIndex, 'forecast'));
+				output = String(this.getNodeParameter('output', itemIndex, 'simplified'));
+				names = output === 'selectedFields' ? fieldNames(String(this.getNodeParameter('fields', itemIndex, ''))) : [];
+				// The operation of Weather Alert, which decides whether the answer is a CAP file (R-AL-07).
+				capRequest =
+					resource === 'weatherAlert' &&
+					String(this.getNodeParameter('operation', itemIndex, 'getAll')) === 'get';
 				if (capRequest) {
 					// Get asks for one CAP file (R-AL-07). Simplified output gives one item with its fields
 					// and the whole XML (R-AL-08).
@@ -1273,6 +1283,15 @@ export class MetNorwayWeather implements INodeType {
 			// A repeat after the next allowed time asks again with If-Modified-Since, equal to the stored
 			// Last-Modified (R-CA-07). A 203 is never sent one, as its version does not support it (R-CA-09).
 			let conditional: string | undefined;
+			const earlierFailure = failures.get(url);
+			if (earlierFailure !== undefined) {
+				// A URL whose request failed on the network sends no request again in this execution (R-CA-14).
+				if (!this.continueOnFail()) {
+					throw earlierFailure.error;
+				}
+				returnData.push(errorItem(refusalOf(node, earlierFailure.error), itemIndex));
+				continue;
+			}
 			if (earlier !== undefined) {
 				response = earlier;
 			} else {
@@ -1325,7 +1344,14 @@ export class MetNorwayWeather implements INodeType {
 							: { failure: error };
 				}
 				if ('failure' in fetched) {
-					throw fetched.failure;
+					// A request that fails on the network gives an error item with Continue On Fail, and its URL is
+					// not asked again in this execution (ROA-101). Nothing is stored, as no answer came.
+					failures.set(url, { error: fetched.failure });
+					if (!this.continueOnFail()) {
+						throw fetched.failure;
+					}
+					returnData.push(errorItem(refusalOf(node, fetched.failure), itemIndex));
+					continue;
 				}
 				response = fetched.response;
 				// The answer is kept for the items of this execution that share the URL, whatever its status (R-CA-14).
