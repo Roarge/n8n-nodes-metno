@@ -14,6 +14,21 @@ export const airQualityProduct = 'airqualityforecast/0.1';
 /** The area classes that MET accepts for a point, the first one being the default (R-AQ-01). */
 export const airQualityAreaClasses = ['grunnkrets', 'fylke', 'kommune', 'delomrade'];
 
+/**
+ * The Area Class text of a point request, as R-AQ-01 names it: one of the four area classes. Any
+ * other text throws an input error before a request is made (ROA-102).
+ */
+export function airQualityAreaClassText(node: INode, value: string, itemIndex?: number): string {
+	if (!airQualityAreaClasses.includes(value)) {
+		throw new NodeOperationError(
+			node,
+			'Area Class must be Basic Statistical Unit, County, Municipality or Subdistrict',
+			{ itemIndex },
+		);
+	}
+	return value;
+}
+
 function isObject(value: unknown): value is Record<string, unknown> {
 	return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
