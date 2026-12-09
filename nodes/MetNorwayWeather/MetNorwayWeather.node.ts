@@ -21,6 +21,7 @@ import { capIdOf, readCap } from './cap';
 import { prepareAltitude } from './altitude';
 import {
 	airQualityAreaError,
+	airQualityAreaClassText,
 	airQualityCoverage,
 	airQualityProduct,
 	airQualityQuery,
@@ -108,6 +109,14 @@ function alertPath(context: IExecuteFunctions, node: INode, itemIndex: number): 
 		const value = context.getNodeParameter(name, itemIndex, fallback);
 		return String(value === null || value === undefined ? fallback : value).trim();
 	};
+
+	// Get Many takes only the languages of R-AL-01, en and no. Any other text is refused before a request.
+	const language = text('language', 'en');
+	if (language !== 'en' && language !== 'no') {
+		throw new NodeOperationError(node, 'Language must be English or Norwegian for Weather Alert Get Many', {
+			itemIndex,
+		});
+	}
 
 	return alertCurrentPath(node, text);
 }
@@ -1095,7 +1104,11 @@ export class MetNorwayWeather implements INodeType {
 						target = {
 							latitude: coordinates.latitude,
 							longitude: coordinates.longitude,
-							areaClass: String(this.getNodeParameter('areaClass', itemIndex, 'grunnkrets')),
+							areaClass: airQualityAreaClassText(
+								node,
+								String(this.getNodeParameter('areaClass', itemIndex, 'grunnkrets')),
+								itemIndex,
+							),
 						};
 					}
 					const variable = String(this.getNodeParameter('variable', itemIndex, ''));
@@ -1169,6 +1182,10 @@ export class MetNorwayWeather implements INodeType {
 				} else {
 					const coordinates = coordinatesOf();
 					const detail = String(this.getNodeParameter('detail', itemIndex, 'compact'));
+					// Detail is only compact or complete (R-FC-01). Any other text would change the path, so it is refused.
+					if (detail !== 'compact' && detail !== 'complete') {
+						throw new NodeOperationError(node, 'Detail must be Compact or Complete', { itemIndex });
+					}
 					const altitude = prepareAltitude(node, this.getNodeParameter('altitude', itemIndex, '') as string);
 					let query = `lat=${coordinates.latitude}&lon=${coordinates.longitude}`;
 					if (altitude !== undefined) {
