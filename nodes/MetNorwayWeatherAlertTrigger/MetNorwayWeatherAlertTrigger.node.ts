@@ -34,6 +34,7 @@ import {
 	revalidatedEntry,
 	storedEntries,
 	storeResponse,
+	touchStored,
 	type StoredResponse,
 } from '../MetNorwayWeather/store';
 
@@ -501,6 +502,8 @@ async function manualSample(
 	// During a pause (R-ER-13) or before the next allowed time (R-CA-06, R-CA-13) no request is sent.
 	// The stored sample is returned when there is one; otherwise the run is refused with the time.
 	if (stored !== undefined && hasStoredBody && (pausedNow || now < stored.nextAllowedAt)) {
+		// The served body counts as used now (R-CA-12, R-TR-08); nothing else of the entry changes.
+		touchStored(staticData, url, now);
 		entry = stored;
 		fromStore = true;
 	} else if (pausedNow && paused !== undefined) {
