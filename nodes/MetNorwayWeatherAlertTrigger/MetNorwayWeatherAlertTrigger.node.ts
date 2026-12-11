@@ -26,6 +26,7 @@ import {
 	entryFor,
 	holdMs,
 	holdUrl,
+	noContentAnswer,
 	normalisedUrl,
 	pauseMs,
 	pauseRequests,
@@ -325,9 +326,18 @@ export class MetNorwayWeatherAlertTrigger implements INodeType {
 		if (response.unreadable === true) {
 			throw unreadableResponseError(node);
 		}
-		// A 204 or an empty body holds no list of alerts. It is not stored, so the stored entry and the
-		// stored ids stay as they were, and nothing is emitted (R-ER-07, R-OUT-10, R-CA-11).
-		if (response.statusCode === 204 || response.body === '') {
+		// A 204 holds no list of alerts. It sets the next allowed time of the URL and nothing else, so the
+		// stored entry and the stored ids stay as they were (ROA-89). A 200 or 203 with an empty body is
+		// not stored either, and nothing is emitted (R-ER-07, R-OUT-10, R-CA-11).
+		if (response.statusCode === 204) {
+			noContentAnswer(staticData, url, {
+				headers: response.headers,
+				receivedAt: response.receivedAt,
+				minimumMs: alertMinimumMs,
+			});
+			return null;
+		}
+		if (response.body === '') {
 			return null;
 		}
 		storeResponse(
@@ -527,9 +537,17 @@ async function manualSample(
 			if (response.unreadable === true) {
 				throw unreadableResponseError(node);
 			}
-			// A 204 or an empty body holds no list of alerts: nothing is stored and nothing is returned
-			// (R-ER-07, R-OUT-10, R-TR-08, R-CA-11).
-			if (response.statusCode === 204 || response.body === '') {
+			// A 204 holds no list of alerts: it sets the next allowed time of the URL and returns nothing (ROA-89,
+			// R-TR-08). An empty body holds none either, and nothing is stored (R-ER-07, R-OUT-10, R-CA-11).
+			if (response.statusCode === 204) {
+				noContentAnswer(staticData as unknown as Record<string, unknown>, url, {
+					headers: response.headers,
+					receivedAt: response.receivedAt,
+					minimumMs: alertMinimumMs,
+				});
+				return undefined;
+			}
+			if (response.body === '') {
 				return undefined;
 			}
 			entry = entryFor({
