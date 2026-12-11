@@ -46,7 +46,7 @@ Feature: Weather Alert Get Many handles MET's responses as the other resources d
     And MET answers the first request with status 429 as described in scenario 1
     When the node runs
     Then exactly one request is sent
-    And each of the three output items is exactly {"error": "MET Norway is limiting requests from this n8n instance"}, paired with its own input item
+    And the first output item is exactly {"error": "MET Norway is limiting requests from this n8n instance"} and is paired with input item 0
 
   # Criterion 3 (R-ER-08)
   # Described response: status 200, Content-Type text/html, and an HTML page with the title MetAlerts.

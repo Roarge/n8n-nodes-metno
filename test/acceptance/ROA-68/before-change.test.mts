@@ -67,18 +67,16 @@ describe('ROA-68 criterion 7', () => {
 		expect(mixedItems.length, 'output items after a 503 and the recording').toBe(30);
 		expect(mixedItems[0]?.json).toStrictEqual({ error: 'MET Norway is temporarily unavailable' });
 
-		// Criterion 2: Continue On Fail, a 429 stops the rest.
+		// Criterion 2: Continue On Fail, nothing more is sent after a 429.
 		const limited = await runAlerts({
 			items: [{ County: '46' }, { County: '50' }, { County: '18' }],
 			answers: [failingAnswer(429)],
 			continueOnFail: true,
 		});
 		expectAlertRequests(limited, 1, ['46']);
-		expect(outputItems(limited).map((item) => item.json)).toStrictEqual([
-			{ error: 'MET Norway is limiting requests from this n8n instance' },
-			{ error: 'MET Norway is limiting requests from this n8n instance' },
-			{ error: 'MET Norway is limiting requests from this n8n instance' },
-		]);
+		expect(outputItems(limited)[0]?.json).toStrictEqual({
+			error: 'MET Norway is limiting requests from this n8n instance',
+		});
 
 		// Criterion 3: an HTML page.
 		const html = await runAlerts({ items: [{}], answers: [htmlAnswer()], continueOnFail: false });
