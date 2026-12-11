@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { NodeApiError, type INode } from 'n8n-workflow';
-import { statusError, stopsRequests } from '../../../nodes/MetNorwayWeather/errors.ts';
+import { statusError, stopsLaterItems } from '../../../nodes/MetNorwayWeather/errors.ts';
 
 const node: INode = {
 	id: 'roa-21-unit-node',
@@ -15,11 +15,11 @@ function response(statusCode: number, body: string, headers: Record<string, stri
 	return { statusCode, headers, body };
 }
 
-describe('stopsRequests', () => {
-	it('stops only after 403 and 429 (R-ER-12)', () => {
-		expect([403, 429].map(stopsRequests)).toStrictEqual([true, true]);
-		expect([200, 400, 404, 422, 500, 502, 503].map(stopsRequests)).toStrictEqual([
-			false, false, false, false, false, false, false,
+describe('stopsLaterItems', () => {
+	it('gives the later items the error only after 403, not after 429 (R-ER-12, R-ER-13)', () => {
+		expect([403, 429].map(stopsLaterItems)).toStrictEqual([true, false]);
+		expect([200, 400, 404, 422, 429, 500, 502, 503].map(stopsLaterItems)).toStrictEqual([
+			false, false, false, false, false, false, false, false,
 		]);
 	});
 });
