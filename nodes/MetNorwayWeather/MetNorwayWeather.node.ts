@@ -1095,7 +1095,7 @@ export class MetNorwayWeather implements INodeType {
 					const alertOperation = String(this.getNodeParameter('operation', itemIndex, 'getAll'));
 					const examples = alertOperation === 'getExamples';
 					path = examples
-						? alertExamplePath(textParameter(this, 'language', itemIndex, 'en').trim())
+						? alertExamplePath(node, textParameter(this, 'language', itemIndex, 'en').trim())
 						: alertPath(this, node, itemIndex);
 					minimumMs = alertMinimumMs;
 					const includeGeometry = Boolean(this.getNodeParameter('includeGeometry', itemIndex, false));
