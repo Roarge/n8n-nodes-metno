@@ -490,7 +490,7 @@ async function manualSample(
 	now: number,
 	includeGeometry: boolean,
 ): Promise<IDataObject | undefined> {
-	const path = alertExamplePath(language);
+	const path = alertExamplePath(node, language);
 	const url = normalisedUrl(path);
 	const stored = storedEntries(staticData).find((entry) => entry.url === url);
 	const hasStoredBody = stored !== undefined && stored.body !== null && stored.body !== undefined;
