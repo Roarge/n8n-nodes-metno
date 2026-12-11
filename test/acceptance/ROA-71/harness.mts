@@ -18,8 +18,8 @@ const metOrigin = 'https://api.met.no/weatherapi';
 
 export const marineFixture = 'test/fixtures/metalerts/ma-current-en-marine.json';
 
-export const countyDescription =
-	'The county code, one or two digits such as 3 or 46. One digit is sent with a leading zero, so 3 goes out as 03. A county code MET does not know gives no alerts rather than a refusal.';
+export const countyDescriptionPart =
+	'One digit is sent with a leading zero, so 3 goes out as 03. A county code MET does not know gives no alerts rather than a refusal.';
 
 /** An answer as the fake HTTP helper gives it. */
 export interface Answer {

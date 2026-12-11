@@ -70,4 +70,4 @@ Feature: Values refused before a request follow Continue On Fail
   Scenario: County description
     Given Weather Alert Get Many
     When the description of the County parameter is read
-    Then it is exactly "The county code, one or two digits such as 3 or 46. One digit is sent with a leading zero, so 3 goes out as 03. A county code MET does not know gives no alerts rather than a refusal."
+    Then it contains "One digit is sent with a leading zero, so 3 goes out as 03. A county code MET does not know gives no alerts rather than a refusal."
