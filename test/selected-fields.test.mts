@@ -35,4 +35,47 @@ describe('pickFields', () => {
 		const { pickFields } = await loadSelectFields();
 		expect(pickFields({ event: 'sunrise' }, [])).toStrictEqual({});
 	});
+
+	it('keeps in units only the entries of the named fields the item holds', async () => {
+		const { pickFields } = await loadSelectFields();
+		const item = {
+			air_temperature: 3.1,
+			next_1_hours_precipitation_amount: 0.2,
+			next_1_hours_symbol_code: 'cloudy',
+			air_pressure_at_sea_level: 1012,
+			units: {
+				air_temperature: 'celsius',
+				next_1_hours_precipitation_amount: 'mm',
+				air_pressure_at_sea_level: 'hPa',
+			},
+		};
+		expect(
+			pickFields(item, ['air_temperature', 'next_1_hours_precipitation_amount', 'next_1_hours_symbol_code', 'units']),
+		).toStrictEqual({
+			air_temperature: 3.1,
+			next_1_hours_precipitation_amount: 0.2,
+			next_1_hours_symbol_code: 'cloudy',
+			units: { air_temperature: 'celsius', next_1_hours_precipitation_amount: 'mm' },
+		});
+	});
+
+	it('gives units an empty object when no named field has a unit', async () => {
+		const { pickFields } = await loadSelectFields();
+		const item = { next_1_hours_symbol_code: 'cloudy', units: { air_temperature: 'celsius' } };
+		expect(pickFields(item, ['next_1_hours_symbol_code', 'units'])).toStrictEqual({
+			next_1_hours_symbol_code: 'cloudy',
+			units: {},
+		});
+	});
+
+	it('gives no units when units is not named', async () => {
+		const { pickFields } = await loadSelectFields();
+		const item = { air_temperature: 3.1, units: { air_temperature: 'celsius' } };
+		expect(pickFields(item, ['air_temperature'])).toStrictEqual({ air_temperature: 3.1 });
+	});
+
+	it('gives no units when the item has no units, as Weather Alert items', async () => {
+		const { pickFields } = await loadSelectFields();
+		expect(pickFields({ event: 'Wind' }, ['event', 'units'])).toStrictEqual({ event: 'Wind' });
+	});
 });
