@@ -67,16 +67,20 @@ export function pointText(
  * parameter as trimmed text, with the fallback when it is empty or null.
  */
 export function alertCurrentPath(node: INode, text: (name: string, fallback?: string) => string): string {
-	const pairs: Array<[string, string]> = [['lang', text('language', 'en')]];
+	const language = alertLanguage(node, text('language', 'en'));
+	const pairs: Array<[string, string]> = [['lang', language]];
 	for (const [name, parameter] of [
 		['event', 'event'],
 		['incidentName', 'incidentName'],
-		['geographicDomain', 'geographicDomain'],
 	] as const) {
 		const value = text(parameter);
 		if (value !== '') {
 			pairs.push([name, value]);
 		}
+	}
+	const domain = geographicDomainText(node, text('geographicDomain'));
+	if (domain !== '') {
+		pairs.push(['geographicDomain', domain]);
 	}
 	const county = countyText(node, text('county'));
 	if (county !== '') {
@@ -97,10 +101,39 @@ export function alertCurrentPath(node: INode, text: (name: string, fallback?: st
 
 /**
  * The path of Weather Alert Get Examples and of the trigger's manual sample (R-AL-10). Only the
- * language is sent: no filter is part of MET's example request.
+ * language is sent: no filter is part of MET's example request. A language other than en and no
+ * throws an input error before a request is made (R-AL-01).
  */
-export function alertExamplePath(language: string): string {
-	return `/metalerts/2.0/example.json?${alertQuery([['lang', language]])}`;
+export function alertExamplePath(node: INode, language: string): string {
+	return `/metalerts/2.0/example.json?${alertQuery([['lang', alertLanguage(node, language)]])}`;
+}
+
+// The languages MET's MetAlerts documentation names (R-AL-01). Any other text is refused before a request.
+const alertLanguages = new Set(['en', 'no']);
+
+/**
+ * The Language text of a request to MetAlerts, en or no (R-AL-01, R-AL-10). Any other text, the
+ * empty text included, throws an input error before a request is made.
+ */
+export function alertLanguage(node: INode, value: string): string {
+	if (!alertLanguages.has(value)) {
+		throw new NodeOperationError(node, 'Language must be English or Norwegian for weather alerts');
+	}
+	return value;
+}
+
+// The Geographic Domains MET's MetAlerts documentation names (R-AL-01). The empty text means Any.
+const geographicDomains = new Set(['land', 'marine']);
+
+/**
+ * The Geographic Domain text of a current.json request (R-AL-01): land, marine, or the empty text,
+ * which sends no geographicDomain. Any other text throws an input error before a request is made.
+ */
+export function geographicDomainText(node: INode, value: string): string {
+	if (value !== '' && !geographicDomains.has(value)) {
+		throw new NodeOperationError(node, 'Geographic Domain must be Land or Marine, or Any');
+	}
+	return value;
 }
 
 /**
