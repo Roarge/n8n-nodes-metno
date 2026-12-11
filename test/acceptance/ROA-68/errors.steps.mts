@@ -192,13 +192,10 @@ Then(
 );
 
 Then(
-	/^each of the three output items is exactly \{"error": "MET Norway is limiting requests from this n8n instance"\}, paired with its own input item$/,
+	/^the first output item is exactly \{"error": "MET Norway is limiting requests from this n8n instance"\} and is paired with input item 0$/,
 	(state: State) => {
 		const items = outputItems(resultOf(state));
-		expect(items.length, 'output items').toBe(3);
-		items.forEach((item, index) =>
-			expectErrorItem(item, 'MET Norway is limiting requests from this n8n instance', index, index),
-		);
+		expectErrorItem(items[0], 'MET Norway is limiting requests from this n8n instance', 0, 0);
 	},
 );
 

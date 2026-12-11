@@ -22,4 +22,8 @@ Every step of `refused.feature` is defined in `refused.steps.mts`.
 - Error item: `json` `toStrictEqual` `{ error: <message> }`. "paired with input item n": `pairedItem` is `n`, `{ item: n }` or a list of exactly one `{ item: n }`.
 - "the simplified items of <answer>": the items the node gives for the good input alone, with Continue On Fail off and that answer. That run must send the recorded request, not fail and give no `error`. For the Weather Alert, Forecast and Nowcast answers it must give one item per feature or time step of the recording. The items are compared in order, `json` `toStrictEqual` with `source.fetchedAt` left out, and each must be paired with input item 1 (criterion 1) or 0 (criterion 3).
 - Output items are counted over all outputs of `execute`, in order. In criterion 1 the error item comes first and the items of the second input follow it, with nothing else.
-- Criterion 4: the `description` of the parameter with display name `County` shown for Weather Alert Get Many equals the issue's text exactly.
+- Criterion 4: the `description` of the parameter with display name `County` shown for Weather Alert Get Many contains the last two sentences of the issue's text exactly.
+
+## Version 2
+
+`tests/ROA-71/v2` checks that the County description contains its sentences on the leading zero and on unknown codes, and no longer checks the first sentence word for word. The wording of its example moves to ROA-108.

@@ -240,6 +240,6 @@ Then(
 
 // Description
 
-Then(/^it is exactly "(.*)"$/, (state: State, text: string) => {
-	expect(roa71Of(state).description, 'the County description').toBe(text);
+Then(/^it contains "(.*)"$/, (state: State, text: string) => {
+	expect(roa71Of(state).description, 'the County description').toContain(text);
 });
