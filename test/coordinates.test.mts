@@ -24,9 +24,21 @@ function refusedMessage(latitude: number | string, longitude: number | string): 
 }
 
 describe('prepareCoordinates', () => {
-	it('sends a number in exponent notation in plain decimal form', () => {
-		expect(prepareCoordinates(node, 4e-7, 1e-7)).toEqual({ latitude: '0', longitude: '0' });
-		expect(prepareCoordinates(node, -4e-7, 1.5e1)).toEqual({ latitude: '0', longitude: '15' });
+	it('refuses a number in exponent notation, which is not written with a dot', () => {
+		expect(refusedMessage(4e-7, 5)).toContain('Latitude');
+		expect(refusedMessage(60, -1e-7)).toContain('Longitude');
+		expect(refusedMessage(1e21, 5)).toContain('Latitude');
+	});
+
+	it('accepts a number that JavaScript writes without an exponent', () => {
+		expect(prepareCoordinates(node, 0.00005, -0.00004)).toEqual({
+			latitude: '0.0001',
+			longitude: '0',
+		});
+		expect(prepareCoordinates(node, 1.5e1, 60.3913)).toEqual({
+			latitude: '15',
+			longitude: '60.3913',
+		});
 	});
 
 	it('carries a carry across several nines', () => {

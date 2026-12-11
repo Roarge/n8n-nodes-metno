@@ -38,7 +38,7 @@ function prepareCoordinate(
 	value: number | string,
 	limit: number,
 ): string {
-	const decimal = toPlainDecimal(value);
+	const decimal = coordinateDecimal(value);
 	if (decimal === undefined) {
 		throw new NodeOperationError(
 			node,
@@ -55,6 +55,16 @@ function prepareCoordinate(
 		);
 	}
 	return rounded;
+}
+
+/**
+ * The plain decimal text of a coordinate, or undefined when the value is refused. A number whose
+ * shortest form is written with an exponent, such as 5.55e-17 or 1e+21, is not written with a dot
+ * as the decimal separator (R-CO-03), so it is refused rather than expanded.
+ */
+function coordinateDecimal(value: number | string): string | undefined {
+	if (typeof value === 'number' && exponentForm.test(String(value))) return undefined;
+	return toPlainDecimal(value);
 }
 
 /**
