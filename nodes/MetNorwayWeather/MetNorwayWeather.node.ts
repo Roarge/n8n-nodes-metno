@@ -84,6 +84,13 @@ const outputOperations = ['get', 'getAll', 'getExamples', 'getSunEvents', 'getMo
 // because R-ER-08 names it.
 const htmlStatuses = [200, 203, 204];
 
+// A parameter read as text. An expression that resolves to null counts as left empty, so it gives the
+// fallback, as an empty parameter does (ROA-106).
+function textParameter(context: IExecuteFunctions, name: string, itemIndex: number, fallback = ''): string {
+	const value = context.getNodeParameter(name, itemIndex, fallback);
+	return value === null || value === undefined ? fallback : String(value);
+}
+
 // The item that Continue On Fail gives for an error, paired with its input item (R-ER-11).
 function errorItem(error: Error, itemIndex: number): INodeExecutionData {
 	return { json: { error: error.message }, pairedItem: { item: itemIndex } };
@@ -124,7 +131,7 @@ function alertPath(context: IExecuteFunctions, node: INode, itemIndex: number): 
 
 // The path of Weather Alert Get (R-AL-07). The id is checked before any request; a URL gives its cap value.
 function capPath(context: IExecuteFunctions, node: INode, itemIndex: number): string {
-	const given = String(context.getNodeParameter('alert', itemIndex, ''));
+	const given = textParameter(context, 'alert', itemIndex);
 	return `/metalerts/2.0/current?cap=${encodeURIComponent(capIdOf(node, given))}`;
 }
 
@@ -1088,7 +1095,7 @@ export class MetNorwayWeather implements INodeType {
 					const alertOperation = String(this.getNodeParameter('operation', itemIndex, 'getAll'));
 					const examples = alertOperation === 'getExamples';
 					path = examples
-						? alertExamplePath(String(this.getNodeParameter('language', itemIndex, 'en')).trim())
+						? alertExamplePath(textParameter(this, 'language', itemIndex, 'en').trim())
 						: alertPath(this, node, itemIndex);
 					minimumMs = alertMinimumMs;
 					const includeGeometry = Boolean(this.getNodeParameter('includeGeometry', itemIndex, false));
@@ -1099,7 +1106,7 @@ export class MetNorwayWeather implements INodeType {
 					const locationType = String(this.getNodeParameter('locationType', itemIndex, 'coordinates'));
 					let target: { latitude: string; longitude: string; areaClass: string } | { station: string };
 					if (locationType === 'station') {
-						target = { station: String(this.getNodeParameter('station', itemIndex, '')) };
+						target = { station: textParameter(this, 'station', itemIndex) };
 					} else {
 						const coordinates = coordinatesOf();
 						target = {
@@ -1112,12 +1119,12 @@ export class MetNorwayWeather implements INodeType {
 							),
 						};
 					}
-					const variable = String(this.getNodeParameter('variable', itemIndex, ''));
+					const variable = textParameter(this, 'variable', itemIndex);
 					path = `/airqualityforecast/0.1/?${airQualityQuery(node, target, variable, itemIndex)}`;
 					simplify = (body) => simplifyAirQuality(body);
 				} else if (resource === 'tide') {
 					// The Harbour is trimmed, lower-cased and sent percent-encoded as UTF-8 (R-TD-01).
-					const harbour = prepareHarbour(node, String(this.getNodeParameter('harbour', itemIndex, '')));
+					const harbour = prepareHarbour(node, textParameter(this, 'harbour', itemIndex));
 					path = tidePath(harbour);
 					simplify = (body) => readTideTable(body)?.items ?? [];
 				} else if (resource === 'sunAndMoon') {
