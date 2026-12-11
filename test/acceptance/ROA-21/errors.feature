@@ -120,7 +120,7 @@ Feature: Failing statuses from MET Norway give clear errors, and a 403 or 429 st
     Examples:
       | setting | outcome                                                                                               |
       | off     | the execution fails with the message "MET Norway is limiting requests from this n8n instance"         |
-      | on      | each of the three output items is {"error": "MET Norway is limiting requests from this n8n instance"} |
+      | on      | the first output item is {"error": "MET Norway is limiting requests from this n8n instance"}          |
 
   # Criterion 10 (R-ER-12)
   Scenario: A server fault does not stop the remaining items

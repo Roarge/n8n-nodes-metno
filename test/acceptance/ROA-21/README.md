@@ -33,3 +33,7 @@ Files:
 - "the output item is {...}": the item's `json` is `toStrictEqual` to the object, so it has the one key `error`. `pairedItem` is not checked.
 - "each of the three output items": exactly three items.
 - Requests are counted with the ROA-11 step `exactly two requests are sent` and the ROA-7 step `exactly one request is sent`, both over the same list of sent requests.
+
+## Version 2
+
+`tests/ROA-21/v2` keeps one request and the error of the first output item in the `on` row of criterion 9, and no longer checks the second and third items. What the items after a 429 get moves to ROA-103.

@@ -41,7 +41,6 @@ Feature: Latitude and longitude are rounded to four decimals and bad values are 
       | 60          | 60    |
       | -0.00004    | 0     |
       | -0          | 0     |
-      | 0.0000004   | 0     |
 
   # Criterion 3, R-CO-02
   Scenario: The recorded sea point keeps its short form

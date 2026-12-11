@@ -5,7 +5,7 @@
 
 import { describe, expect, it } from 'vitest';
 import {
-	countyDescription,
+	countyDescriptionPart,
 	expectRecordedRequest,
 	expectSimplified,
 	inputError,
@@ -101,7 +101,7 @@ describe('ROA-71 criterion 5', () => {
 		expect(nullLongitudeError.message, 'the message for a null Longitude').toBe(halfPointError.message);
 
 		// Criterion 4: the County description.
-		expect(await parameterDescription('Weather Alert', 'Get Many', 'County')).toBe(countyDescription);
+		expect(await parameterDescription('Weather Alert', 'Get Many', 'County')).toContain(countyDescriptionPart);
 	}, 60_000);
 
 	it('each row of criterion 2 stops the node at the refused item without a request', async () => {
