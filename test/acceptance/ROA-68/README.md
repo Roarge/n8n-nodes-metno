@@ -28,3 +28,7 @@ Every step of `errors.feature` is defined in `errors.steps.mts`, so steps of the
 - Criterion 5: exactly 29 items, none with `error`, ids in MET's order, each with `json.source.warning` exactly `MET Norway marks this product version as deprecated or in beta.`
 - Criterion 6: `execute` resolves with no items.
 - Requests: "exactly one/two requests are sent" counts the calls of the HTTP helpers.
+
+## Version 2
+
+`tests/ROA-68/v2` keeps one request and the error item for input item 0 in the 429 scenario of criterion 2, in `errors.feature` and in `before-change.test.mts`, and no longer checks the second and third items. What the items after a 429 get moves to ROA-103.
