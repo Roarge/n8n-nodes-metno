@@ -42,11 +42,11 @@ export interface MetFailingResponse {
 }
 
 /**
- * Whether a failing status means MET asks the client to stop (R-ER-12). After such a status the
- * node sends no further request in the execution.
+ * Whether a failing status gives the items after it in the execution the same error (R-ER-12). A 403
+ * does; a 429 does not, as the items after it are paused and handled as in a later execution (R-ER-13).
  */
-export function stopsRequests(statusCode: number): boolean {
-	return statusCode === 403 || statusCode === 429;
+export function stopsLaterItems(statusCode: number): boolean {
+	return statusCode === 403;
 }
 
 /**

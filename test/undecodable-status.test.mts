@@ -1,7 +1,7 @@
 // Node-level tests for an answer whose body has an unsupported Content-Encoding and a status that
 // stops the requests (R-ER-12, R-ER-11, ROA-97). The frozen harness of ROA-97 runs the node with
 // MET's answers served by the test; nothing reaches the network.
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
 	recordedAnswer,
 	runNode,
@@ -34,21 +34,42 @@ function errorsOf(result: RunResult): unknown[] {
 }
 
 describe('an unsupported Content-Encoding with a status that stops the requests (ROA-97)', () => {
-	for (const statusCode of [403, 429]) {
-		it(`sends no request after a ${statusCode} in br, and gives each later item its error (R-ER-12)`, async () => {
+	it('sends no request after a 403 in br, and gives each later item its error (R-ER-12)', async () => {
+		const result = await runNode({
+			resource: 'Forecast',
+			operation: 'Get',
+			output: 'Raw',
+			items: [first, second],
+			answers: [brAnswer(403), recordedAnswer('lf-compact-bergen')],
+			continueOnFail: true,
+		});
+		expect(result.failure).toBeUndefined();
+		expect(result.sent.length).toBe(1);
+		expect(errorsOf(result)).toStrictEqual([brMessage, brMessage]);
+	});
+
+	it('sends no request after a 429 in br, and pauses the later item (R-ER-13)', async () => {
+		// The harness resets the fake timers, so the clock is fixed by a spy on Date.now, which it leaves alone.
+		const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-12-03T12:00:00Z'));
+		try {
 			const result = await runNode({
 				resource: 'Forecast',
 				operation: 'Get',
 				output: 'Raw',
 				items: [first, second],
-				answers: [brAnswer(statusCode), recordedAnswer('lf-compact-bergen')],
+				answers: [brAnswer(429), recordedAnswer('lf-compact-bergen')],
 				continueOnFail: true,
 			});
 			expect(result.failure).toBeUndefined();
 			expect(result.sent.length).toBe(1);
-			expect(errorsOf(result)).toStrictEqual([brMessage, brMessage]);
-		});
-	}
+			expect(errorsOf(result)).toStrictEqual([
+				brMessage,
+				'Requests to MET Norway are paused until 2026-12-03T12:10:00Z',
+			]);
+		} finally {
+			clock.mockRestore();
+		}
+	});
 
 	it('fails the run at the first item, with no further request, when Continue On Fail is off', async () => {
 		const result = await runNode({
