@@ -159,7 +159,7 @@ export class MetNorwayWeatherAlertTrigger implements INodeType {
 				default: '',
 				placeholder: 'e.g. 46',
 				description:
-					'The county code, one or two digits such as 3 or 46. One digit is sent with a leading zero, so 3 goes out as 03. A county code MET does not know gives no alerts rather than a refusal.',
+					'The county code, one or two digits, e.g. 3 or 46. One digit is sent with a leading zero, so 3 goes out as 03. A county code MET does not know gives no alerts rather than a refusal.',
 			},
 			{
 				displayName: 'Latitude',
