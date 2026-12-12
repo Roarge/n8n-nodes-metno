@@ -27,7 +27,7 @@ import {
 	airQualityQuery,
 	simplifyAirQuality,
 } from './airQuality';
-import { statusError, stopsRequests, unreadableResponseError, unrecognisedPathError } from './errors';
+import { statusError, stopsLaterItems, unreadableResponseError, unrecognisedPathError } from './errors';
 import { prepareCoordinates } from './coordinates';
 import { prepareDate } from './date';
 import { credentialType, getContact } from './credential';
@@ -1019,7 +1019,7 @@ export class MetNorwayWeather implements INodeType {
 		const node = this.getNode();
 		const items = this.getInputData();
 		const returnData: INodeExecutionData[] = [];
-		// Set by a 403 or 429: no further request is sent in this execution (R-ER-12).
+		// Set by a 403: the later items of this execution get its error and send no request (R-ER-12).
 		let stopped: Error | undefined;
 		// One requester for the whole execution, so the requests of all items share one spacing
 		// (R-REQ-04).
@@ -1308,6 +1308,21 @@ export class MetNorwayWeather implements INodeType {
 			// A repeat after the next allowed time asks again with If-Modified-Since, equal to the stored
 			// Last-Modified (R-CA-07). A 203 is never sent one, as its version does not support it (R-CA-09).
 			let conditional: string | undefined;
+			// A pause after a 429 refuses every item that the store does not serve, the same URL as an
+			// earlier item of this execution included, each with the time it is allowed again (R-ER-13,
+			// R-ER-11). It is checked before the answers of this execution, as a later execution would.
+			if (pausedNow && paused !== undefined) {
+				const refusal = new NodeOperationError(
+					node,
+					`Requests to MET Norway are paused until ${allowedAtText(paused)}`,
+					{ itemIndex },
+				);
+				if (!this.continueOnFail()) {
+					throw refusal;
+				}
+				returnData.push(errorItem(refusal, itemIndex));
+				continue;
+			}
 			const earlierFailure = failures.get(url);
 			if (earlierFailure !== undefined) {
 				// A URL whose request failed on the network sends no request again in this execution (R-CA-14).
@@ -1320,22 +1335,16 @@ export class MetNorwayWeather implements INodeType {
 			if (earlier !== undefined) {
 				response = earlier;
 			} else {
-				// A pause after a 429 refuses every request, and a URL whose timing has not passed is refused
-				// too, each with the time it is allowed again (R-ER-13, R-CA-06). The time is rounded up.
+				// A URL whose timing has not passed is refused with the time it is allowed again (R-CA-06).
+				// The time is rounded up.
 				const refusal =
-					pausedNow && paused !== undefined
+					stored !== undefined && now < stored.nextAllowedAt
 						? new NodeOperationError(
 								node,
-								`Requests to MET Norway are paused until ${allowedAtText(paused)}`,
+								`MET Norway allows this request again at ${allowedAtText(stored.nextAllowedAt)}`,
 								{ itemIndex },
 							)
-						: stored !== undefined && now < stored.nextAllowedAt
-							? new NodeOperationError(
-									node,
-									`MET Norway allows this request again at ${allowedAtText(stored.nextAllowedAt)}`,
-									{ itemIndex },
-								)
-							: undefined;
+						: undefined;
 				if (refusal !== undefined) {
 					if (!this.continueOnFail()) {
 						throw refusal;
@@ -1396,10 +1405,10 @@ export class MetNorwayWeather implements INodeType {
 			}
 
 			// A body with an unsupported Content-Encoding fails the item before its status is read, as it
-			// did before (ROA-97). A status that stops the requests stops them here too (R-ER-12).
+			// did before (ROA-97). A 403 that stops the later items stops them here too (R-ER-12).
 			if (response.undecodable !== undefined) {
 				const error = response.undecodable;
-				if (stopsRequests(response.statusCode)) {
+				if (stopsLaterItems(response.statusCode)) {
 					stopped = error;
 				}
 				if (!this.continueOnFail()) {
@@ -1456,7 +1465,7 @@ export class MetNorwayWeather implements INodeType {
 				const error =
 					(resource === 'airQuality' ? airQualityAreaError(node, response, itemIndex) : undefined) ??
 					statusError(node, response, { ...area, itemIndex });
-				if (stopsRequests(response.statusCode)) {
+				if (stopsLaterItems(response.statusCode)) {
 					stopped = error;
 				}
 				if (!this.continueOnFail()) {
