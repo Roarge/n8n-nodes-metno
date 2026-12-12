@@ -21,8 +21,10 @@ export class MetNorwayWeatherApi implements ICredentialType {
 
 	displayName = 'MET Norway Weather API';
 
-	// A built-in icon until the package ships its own (ROA-37).
-	icon = 'fa:cloud' as const;
+	icon = {
+		light: 'file:metNorwayWeatherApi.light.svg',
+		dark: 'file:metNorwayWeatherApi.dark.svg',
+	} as const;
 
 	documentationUrl = 'https://github.com/Roarge/n8n-nodes-metno#readme';
 

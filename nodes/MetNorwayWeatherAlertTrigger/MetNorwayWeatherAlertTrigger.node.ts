@@ -76,8 +76,8 @@ export class MetNorwayWeatherAlertTrigger implements INodeType {
 		displayName: 'MET Norway Weather Alert Trigger',
 		name: 'metNorwayWeatherAlertTrigger',
 		icon: {
-			light: 'file:metNorwayWeatherAlertTrigger.svg',
-			dark: 'file:metNorwayWeatherAlertTrigger.svg',
+			light: 'file:metNorwayWeatherAlertTrigger.light.svg',
+			dark: 'file:metNorwayWeatherAlertTrigger.dark.svg',
 		},
 		group: ['trigger'],
 		version: 1,
