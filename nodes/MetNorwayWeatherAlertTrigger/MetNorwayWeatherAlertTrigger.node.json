@@ -1,0 +1,9 @@
+{
+	"node": "n8n-nodes-metno.metNorwayWeatherAlertTrigger",
+	"nodeVersion": "1.0",
+	"codexVersion": "1.0",
+	"categories": ["Miscellaneous", "Utility"],
+	"resources": {
+		"primaryDocumentation": [{ "url": "https://github.com/Roarge/n8n-nodes-metno#readme" }]
+	}
+}

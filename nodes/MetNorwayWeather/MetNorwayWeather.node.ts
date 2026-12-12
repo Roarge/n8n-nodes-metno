@@ -189,7 +189,10 @@ export class MetNorwayWeather implements INodeType {
 	description: INodeTypeDescription = {
 		displayName: 'MET Norway Weather',
 		name: 'metNorwayWeather',
-		icon: 'file:metNorwayWeather.svg',
+		icon: {
+			light: 'file:metNorwayWeather.light.svg',
+			dark: 'file:metNorwayWeather.dark.svg',
+		},
 		group: ['transform'],
 		version: 1,
 		subtitle: '={{ $parameter["operation"] + ": " + $parameter["resource"] }}',
