@@ -1,3 +1,9 @@
+> **About this repository.** This is not a real community node project. It is an experiment, set up to look like a production project so that coding agents run by an n8n workflow would build the node from Linear issues as they would on real work. The package was never published on npm. How the experiment was run and what it found are in [Roarge/agentic-lab](https://github.com/Roarge/agentic-lab).
+>
+> Everything below the line is the README exactly as the agents saw it.
+
+---
+
 # n8n-nodes-metno
 
 An [n8n](https://n8n.io) community node package for the [MET Norway Weather API](https://api.met.no), the free weather data service of the Norwegian Meteorological Institute (MET Norway).
